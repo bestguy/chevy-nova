@@ -1,0 +1,222 @@
+#!/usr/bin/env python3
+"""Bake data/honolulu.json for Chevy Nova in Paradise.
+
+Sources (both free):
+  * OpenStreetMap via the Overpass API  -> streets, building footprints, parks, beaches, water, gas stations
+    (c) OpenStreetMap contributors, ODbL -- attribution required.
+  * Mapzen/AWS Terrain Tiles ("terrarium" PNGs) -> elevation.
+
+Run:  python3 tools/build_map.py        (raw downloads are cached in data/raw; delete to refetch)
+"""
+import io, json, math, os, urllib.parse, urllib.request
+import numpy as np
+from PIL import Image
+from matplotlib.path import Path as MPath
+from scipy import ndimage
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+RAW = os.path.join(ROOT, 'data', 'raw')
+os.makedirs(RAW, exist_ok=True)
+
+# Ala Moana -> Waikiki -> Kapahulu -> Diamond Head
+S, Wl, N, E = 21.253, -157.848, 21.297, -157.796
+LAT0, LON0 = (S + N) / 2, (Wl + E) / 2
+MX, MZ = 111320 * math.cos(math.radians(LAT0)), 110574
+MARGIN, CELL = 400, 10          # metres of bare terrain around the map; height-grid cell size
+EXAG, SEA = 1.4, -1.5           # vertical exaggeration; height given to water cells
+ZOOM = 14
+UA = {'User-Agent': 'nova-paradise-prototype/0.1'}
+
+def proj(lat, lon):             # +x east, +z south, metres
+    return ((lon - LON0) * MX, -(lat - LAT0) * MZ)
+def unproj(x, z):
+    return (LAT0 - z / MZ, LON0 + x / MX)
+
+def cached(name, fetch):
+    p = os.path.join(RAW, name)
+    if not os.path.exists(p):
+        print('fetching', name)
+        data = fetch()
+        with open(p, 'wb') as f: f.write(data)
+    with open(p, 'rb') as f: return f.read()
+
+def overpass(q):
+    import time
+    body = urllib.parse.urlencode({'data': q}).encode()
+    last = None
+    for attempt in range(4):
+        for url in ('https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter',
+                    'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'):
+            try:
+                data = urllib.request.urlopen(urllib.request.Request(url, body, UA), timeout=300).read()
+                json.loads(data)['elements']          # only accept (and cache) real results
+                return data
+            except Exception as e:
+                last = e; print('  ', url, 'failed:', str(e)[:80])
+        time.sleep(15)
+    raise last
+
+bb = f'({S},{Wl},{N},{E})'
+HW = 'motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link'
+main = json.loads(cached('osm_main.json', lambda: overpass(f'''[out:json][timeout:240];(
+ way["highway"~"^({HW})$"]{bb};
+ way["building"]{bb};
+ way["natural"~"^(water|beach|wood|scrub)$"]{bb};
+ way["leisure"~"^(park|golf_course|pitch|garden)$"]{bb};
+ way["landuse"~"^(grass|recreation_ground)$"]{bb};
+ way["waterway"~"^(canal|river)$"]{bb};
+ relation["natural"="water"]{bb};
+ relation["leisure"="park"]{bb};
+ nwr["amenity"="fuel"]{bb};
+);out geom;''')))['elements']
+
+x0, z0 = proj(N, Wl); x1, z1 = proj(S, E)                   # map bounds (z0 = north)
+gx0, gz0, gx1, gz1 = x0 - MARGIN, z0 - MARGIN, x1 + MARGIN, z1 + MARGIN
+gS, gW = unproj(gx1, gz1)[0], unproj(gx0, 0)[1]
+gN, gE = unproj(gx0, gz0)[0], unproj(gx1, 0)[1]
+coast = json.loads(cached('osm_coast.json', lambda: overpass(
+    f'[out:json][timeout:120];way["natural"="coastline"]({gS-0.003},{gW-0.003},{gN+0.003},{gE+0.003});out geom;')))['elements']
+
+def pts(geom):
+    return [proj(g['lat'], g['lon']) for g in geom if g]
+def rings_of(el):
+    """closed rings (lists of (x,z)) for a way or the outer members of a relation"""
+    if el['type'] == 'way':
+        p = pts(el.get('geometry', []))
+        return [p] if len(p) > 3 and p[0] == p[-1] else []
+    segs = [pts(m['geometry']) for m in el.get('members', []) if m['type'] == 'way' and m.get('role') != 'inner' and m.get('geometry')]
+    out = []
+    while segs:
+        r = segs.pop()
+        grew = True
+        while r[0] != r[-1] and grew:
+            grew = False
+            for i, s in enumerate(segs):
+                if s[0] == r[-1]: r += s[1:]
+                elif s[-1] == r[-1]: r += s[-2::-1]
+                else: continue
+                segs.pop(i); grew = True; break
+        if len(r) > 3 and r[0] == r[-1]: out.append(r)
+    return out
+
+WIDTH = {'motorway': 16, 'trunk': 16, 'primary': 15, 'secondary': 13, 'tertiary': 11, 'unclassified': 9,
+         'residential': 9, 'living_street': 7, 'service': 6}
+RANK = {'motorway': 5, 'trunk': 5, 'primary': 4, 'secondary': 3, 'tertiary': 2, 'unclassified': 1, 'residential': 1, 'living_street': 1, 'service': 0}
+r1 = lambda v: round(v, 1)
+flat = lambda p: [r1(c) for xy in p for c in xy]
+
+roads, buildings, fuel, water, green, sandp, canals = [], [], [], [], [], [], []
+for el in main:
+    t = el.get('tags', {})
+    if t.get('amenity') == 'fuel':
+        if el['type'] == 'node': c = proj(el['lat'], el['lon'])
+        else:
+            b = el.get('bounds')
+            if not b: continue
+            c = proj((b['minlat'] + b['maxlat']) / 2, (b['minlon'] + b['maxlon']) / 2)
+        fuel.append([r1(c[0]), r1(c[1])])
+    if el['type'] == 'way' and 'highway' in t:
+        if t.get('area') == 'yes' or t.get('service') in ('parking_aisle', 'driveway', 'drive-through'): continue
+        k = t['highway'].replace('_link', '')
+        p = pts(el['geometry'])
+        if len(p) < 2: continue
+        # one-way: 1 = along the way's direction, -1 = against it, 0 = two-way (motorways and roundabouts are one-way by default)
+        ow = t.get('oneway', 'yes' if k == 'motorway' or t.get('junction') == 'roundabout' else 'no')
+        o = 1 if ow in ('yes', 'true', '1') else -1 if ow in ('-1', 'reverse') else 0
+        roads.append({'n': t.get('name', ''), 'w': WIDTH[k] * (0.8 if t['highway'].endswith('_link') else 1), 'r': RANK[k], 'o': o, 'p': flat(p)})
+    elif el['type'] == 'way' and 'building' in t:
+        p = pts(el['geometry'])
+        if len(p) < 4 or p[0] != p[-1]: continue
+        h = 0
+        try:
+            if 'height' in t: h = float(t['height'].replace('m', '').strip())
+            elif 'building:levels' in t: h = float(t['building:levels']) * 3.3
+        except ValueError: h = 0
+        buildings.append({'h': r1(h), 'p': flat(p[:-1])})
+    elif t.get('waterway') in ('canal', 'river') and el['type'] == 'way':
+        canals.append(pts(el['geometry']))
+    elif t.get('natural') == 'water': water += rings_of(el)
+    elif t.get('natural') == 'beach': sandp += rings_of(el)
+    elif t.get('natural') in ('wood', 'scrub') or 'leisure' in t or 'landuse' in t: green += rings_of(el)
+
+# ---------------- height grid
+nx, nz = int(math.ceil((gx1 - gx0) / CELL)) + 1, int(math.ceil((gz1 - gz0) / CELL)) + 1
+gi = lambda x: (x - gx0) / CELL
+gj = lambda z: (z - gz0) / CELL
+
+def stamp(arr, line, radius, value=True, step=None):
+    """mark every grid vertex within `radius` metres of the polyline (radius 0 = just the cells it passes through)"""
+    rc = int(math.ceil(radius / CELL)); step = step or CELL * 0.25
+    for (ax, az), (bx, bz) in zip(line, line[1:]):
+        n = max(1, int(math.hypot(bx - ax, bz - az) / step))
+        for k in range(n + 1):
+            x, z = ax + (bx - ax) * k / n, az + (bz - az) * k / n
+            i, j = int(round(gi(x))), int(round(gj(z)))
+            for dj in range(-rc, rc + 1):
+                for di in range(-rc, rc + 1):
+                    ii, jj = i + di, j + dj
+                    if 0 <= ii < nx and 0 <= jj < nz and (rc == 0 or math.hypot(gx0 + ii * CELL - x, gz0 + jj * CELL - z) <= radius):
+                        arr[jj, ii] = value
+
+def fill(arr, ring, value):
+    xs = [p[0] for p in ring]; zs = [p[1] for p in ring]
+    i0, i1 = max(0, int(gi(min(xs)))), min(nx - 1, int(gi(max(xs))) + 1)
+    j0, j1 = max(0, int(gj(min(zs)))), min(nz - 1, int(gj(max(zs))) + 1)
+    if i1 < i0 or j1 < j0: return
+    ii, jj = np.meshgrid(np.arange(i0, i1 + 1), np.arange(j0, j1 + 1))
+    inside = MPath(ring).contains_points(np.column_stack([gx0 + ii.ravel() * CELL, gz0 + jj.ravel() * CELL])).reshape(ii.shape)
+    arr[j0:j1 + 1, i0:i1 + 1][inside] = value
+
+wall = np.zeros((nz, nx), bool)
+for el in coast: stamp(wall, pts(el['geometry']), 0)
+lab, _ = ndimage.label(~wall)
+assert not wall[nz - 1, 0], 'sea seed sits on the coastline'
+wet = lab == lab[nz - 1, 0]                       # flood-fill the sea from the SW corner
+print('sea fraction %.2f' % wet.mean())
+for r in water: fill(wet, r, True)
+for c in canals: stamp(wet, c, 12)
+dry = np.zeros((nz, nx), bool)                     # every drivable road stays above water (bridges become causeways)
+for rd in roads:
+    p = rd['p']; stamp(dry, list(zip(p[0::2], p[1::2])), rd['w'] / 2 + 6, step=4)
+wet &= ~dry
+
+cls = np.zeros((nz, nx), np.uint8)                 # 0 urban, 1 green, 2 sand
+for r in green: fill(cls, r, 1)
+for r in sandp: fill(cls, r, 2)
+
+# elevation
+def tile_xy(lat, lon):
+    n = 2 ** ZOOM
+    return ((lon + 180) / 360 * n, (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n)
+tx0, ty0 = (int(v) for v in tile_xy(gN, gW)); tx1, ty1 = (int(v) for v in tile_xy(gS, gE))
+mosaic = np.zeros(((ty1 - ty0 + 1) * 256, (tx1 - tx0 + 1) * 256), np.float32)
+for ty in range(ty0, ty1 + 1):
+    for tx in range(tx0, tx1 + 1):
+        url = f'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{ZOOM}/{tx}/{ty}.png'
+        png = cached(f'dem_{ZOOM}_{tx}_{ty}.png', lambda: urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=60).read())
+        a = np.asarray(Image.open(io.BytesIO(png)).convert('RGB'), np.float32)
+        mosaic[(ty - ty0) * 256:(ty - ty0 + 1) * 256, (tx - tx0) * 256:(tx - tx0 + 1) * 256] = a[..., 0] * 256 + a[..., 1] + a[..., 2] / 256 - 32768
+lat = LAT0 - (gz0 + np.arange(nz) * CELL) / MZ
+lon = LON0 + (gx0 + np.arange(nx) * CELL) / MX
+n = 2 ** ZOOM
+px = ((lon + 180) / 360 * n - tx0) * 256 - 0.5
+py = ((1 - np.arcsinh(np.tan(np.radians(lat))) / math.pi) / 2 * n - ty0) * 256 - 0.5
+PY, PX = np.meshgrid(py, px, indexing='ij')
+dem = ndimage.map_coordinates(mosaic, [PY, PX], order=1, mode='nearest')
+dem = ndimage.gaussian_filter(np.maximum(dem, 0), 1.3)
+print('elevation max %.0f m' % dem.max())
+h = np.where(wet, SEA, 1.2 + EXAG * dem)
+
+out = {
+    'attribution': 'Map data (c) OpenStreetMap contributors (ODbL). Elevation: Mapzen/AWS Terrain Tiles.',
+    'bounds': [r1(x0), r1(z0), r1(x1), r1(z1)],
+    'grid': {'x0': r1(gx0), 'z0': r1(gz0), 'cell': CELL, 'nx': nx, 'nz': nz,
+             'h': [int(round(v * 10)) for v in h.ravel()], 'c': ''.join(str(int(v)) for v in cls.ravel())},
+    'roads': roads, 'buildings': buildings, 'fuel': fuel,
+}
+dst = os.path.join(ROOT, 'data', 'honolulu.json')
+with open(dst, 'w') as f: json.dump(out, f, separators=(',', ':'))
+named = sorted({r['n'] for r in roads if r['n']})
+print(f"{len(roads)} roads ({len(named)} names), {len(buildings)} buildings ({sum(1 for b in buildings if b['h'])} with height), "
+      f"{len(fuel)} gas stations, {len(water)} water polys, {len(green)} green, {len(sandp)} beach, grid {nx}x{nz}")
+print('wrote', dst, '%.1f MB' % (os.path.getsize(dst) / 1e6))
