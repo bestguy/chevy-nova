@@ -34,6 +34,7 @@
   #overlay.hidden{display:none}
   #overlay h1{margin:0;font-size:clamp(40px,8vw,104px);line-height:.95;color:#ff7a2f;text-shadow:5px 5px 0 #5a1040,9px 9px 0 #000;font-style:italic}
   #overlay h1 small{display:block;font-size:.45em;color:#ffd23f;font-style:normal}
+  #logo{width:min(960px,72vw,92vh);height:auto;image-rendering:pixelated;margin-bottom:6px;filter:drop-shadow(6px 6px 0 rgba(0,0,0,.55))}
   #overlay p{font-size:18px;text-shadow:2px 2px 0 #000;margin:10px}
   #overlay .go{font-size:26px;color:#9ff;animation:blink 1s steps(2) infinite;margin-top:26px}
   #credit{position:fixed;left:14px;top:12px;max-width:min(300px,26vw);font-size:11px;opacity:.6;text-shadow:1px 1px 0 #000;pointer-events:none;font-weight:400}
@@ -108,7 +109,7 @@
 <div id="credit"></div>
 
 <div id="overlay">
-  <h1>CHEVY NOVA<small>in PARADISE</small></h1>
+  <img id="logo" src="logo-sm.png" width="480" height="227" alt="Chevy Nova in Paradise">
   <p id="ovMsg">Honolulu. Sunset. Half a tank and a leak.</p>
   <p id="ovSub">Grab gas cans. Collect empties for the nickel deposit and spend it at real gas stations.</p>
   <p class="go" id="ovGo">Loading Honolulu…</p>
