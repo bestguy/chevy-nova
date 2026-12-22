@@ -127,12 +127,39 @@ for el in main:
     elif el['type'] == 'way' and 'building' in t:
         p = pts(el['geometry'])
         if len(p) < 4 or p[0] != p[-1]: continue
-        h = 0
+        hv = lv = 0.0
         try:
-            if 'height' in t: h = float(t['height'].replace('m', '').strip())
-            elif 'building:levels' in t: h = float(t['building:levels']) * 3.3
-        except ValueError: h = 0
-        buildings.append({'h': r1(h), 'p': flat(p[:-1])})
+            if 'height' in t: hv = max(0.0, float(t['height'].replace('m', '').strip()))
+        except ValueError: pass
+        try:
+            if 'building:levels' in t: lv = max(0.0, float(t['building:levels'])) * 3.3
+        except ValueError: pass
+        h = min(150.0, max(hv, lv) if (hv > 0 and lv > 0) else (hv or lv))
+        bt = t.get('building', 'yes')
+        am = t.get('amenity', '')
+        nm = t.get('name', '').lower()
+        if bt == 'parking' or am == 'parking' or ('parking' in nm and 'garage' in nm): kind = 'P'
+        elif bt in ('roof', 'pavilion') or am == 'shelter': kind = 's' if am != 'fuel' else 'g'
+        elif bt in ('church', 'chapel', 'temple', 'cathedral') or am == 'place_of_worship': kind = 'C'
+        elif bt == 'hotel' or t.get('tourism') == 'hotel' or any(k in nm for k in ('hotel', 'resort', 'hilton', 'sheraton', 'outrigger', 'halekulani', 'hyatt', 'marriott', 'royal hawaiian')): kind = 'H'
+        elif bt in ('apartments', 'dormitory', 'residential'): kind = 'A'
+        elif bt in ('house', 'detached', 'bungalow', 'semidetached_house', 'terrace') or t.get('tourism') == 'guest_house': kind = 'h'
+        elif bt in ('garage', 'garages', 'shed', 'carport', 'warehouse', 'industrial', 'service'): kind = 'g'
+        elif bt in ('school', 'university', 'college', 'public', 'civic', 'hospital', 'kindergarten') or am in ('school', 'library', 'community_centre', 'public_building'): kind = 'S'
+        elif bt == 'office' or 'office' in t: kind = 'O'
+        elif bt in ('commercial', 'retail', 'supermarket', 'kiosk') or 'shop' in t or am in ('restaurant', 'fast_food', 'cafe', 'bar', 'bank', 'ice_cream', 'pub', 'nightclub'): kind = 'R'
+        else: kind = 'y'
+        rec = {'h': r1(h), 't': kind, 'p': flat(p[:-1])}
+        bc = t.get('building:colour', '').strip().lower()
+        if bc:
+            cmap = {'white': '#f4f1ea', 'pink': '#f498ae', 'tan': '#d8c3a0', 'gray': '#9a9da4', 'grey': '#9a9da4', 'black': '#4e525c'}
+            col = cmap.get(bc, bc if bc.startswith('#') and len(bc) == 7 else '')
+            if col: rec['c'] = col
+        rs = t.get('roof:shape', '').strip().lower()
+        if rs in ('hipped', 'gabled', 'pyramidal', 'skillion'): rec['r'] = 'p'
+        elif rs == 'dome': rec['r'] = 'd'
+        elif rs == 'flat': rec['r'] = 'f'
+        buildings.append(rec)
     elif t.get('waterway') in ('canal', 'river') and el['type'] == 'way':
         canals.append(pts(el['geometry']))
     elif t.get('natural') == 'water': water += rings_of(el)
