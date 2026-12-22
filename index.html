@@ -1227,6 +1227,8 @@ function step(dt){
   const bank=clamp((H(S.x+fz*0.9,S.z-fx*0.9)-H(S.x-fz*0.9,S.z+fx*0.9))/1.8,-1,1);
 
   if(thr)S.v+=ACC*thr*Math.max(0,1-S.v/vmax)*dt;
+  // debug: Z is a rocket. No fuel used, ignores the top speed (up to about 135 mph), works on an empty tank.
+  if(keys.KeyZ&&S.mode==='play'){S.v=Math.min(60,S.v+26*dt);S.shake=Math.max(S.shake,0.12);if(Math.random()<0.6)puff(rr(0.9,1.5),rr(0.85,1),6)}
   if(brk){if(S.v>0.5)S.v-=24*brk*dt;else S.v=Math.max(-9,S.v-7*brk*dt)}
   if(hb)S.v-=Math.sign(S.v)*Math.min(Math.abs(S.v),14*dt);
   S.v-=9.8*0.8*slope*dt;                                             // gravity: the Nova does not love hills
