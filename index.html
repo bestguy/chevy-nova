@@ -497,18 +497,29 @@ function buildWorld(data){
       }
     }
 
-    // neon signs on actual commercial/retail buildings (plus a few low-rise roadside buildings)
-    const signChance=kind==='R'?0.42:kind==='y'&&h<18&&area>160&&area<1100?0.08:0;
-    if(signChance&&h<24&&longest>6&&R()<signChance&&signs.length<280){
+    // real Honolulu hotel & shop signs (plus parody shop signs on unnamed retail/roadside buildings)
+    const signTop=(topV?Math.max(...topV):top);
+    if(kind==='H'&&b.n&&longest>7){
       const j=(li+n-1)%n,ax=p[j*2],az=p[j*2+1],bx=p[li*2],bz=p[li*2+1],mx=(ax+bx)/2,mz=(az+bz)/2;
       let nx=(bz-az)/longest,nz=-(bx-ax)/longest;
-      rec.sign={x:mx,z:mz,nx,nz,y:top+1.5,w:Math.min(longest-1,11)};signs.push(rec.sign);
+      rec.sign={x:mx,z:mz,nx,nz,y:signTop+2.0,w:clamp(longest-1,8,18),h:3.4,text:b.n.toUpperCase(),hotel:true};signs.push(rec.sign);
+    }else if(kind==='R'&&b.n&&longest>5){
+      const j=(li+n-1)%n,ax=p[j*2],az=p[j*2+1],bx=p[li*2],bz=p[li*2+1],mx=(ax+bx)/2,mz=(az+bz)/2;
+      let nx=(bz-az)/longest,nz=-(bx-ax)/longest;
+      rec.sign={x:mx,z:mz,nx,nz,y:signTop+1.4,w:clamp(longest-1,6,13),h:2.6,text:b.n.toUpperCase()};signs.push(rec.sign);
+    }else{
+      const signChance=kind==='R'?0.38:kind==='y'&&h<18&&area>160&&area<1100?0.08:0;
+      if(signChance&&h<24&&longest>6&&R()<signChance&&signs.length<360){
+        const j=(li+n-1)%n,ax=p[j*2],az=p[j*2+1],bx=p[li*2],bz=p[li*2+1],mx=(ax+bx)/2,mz=(az+bz)/2;
+        let nx=(bz-az)/longest,nz=-(bx-ax)/longest;
+        rec.sign={x:mx,z:mz,nx,nz,y:signTop+1.5,w:Math.min(longest-1,11),h:2.6,text:pick(shopNames)};signs.push(rec.sign);
+      }
     }
   });
-  for(const s of signs){if(inBuilding(s.x+s.nx*0.6,s.z+s.nz*0.6)){s.nx=-s.nx;s.nz=-s.nz}s.x+=s.nx*0.3;s.z+=s.nz*0.3;s.h=2.6;s.text=pick(shopNames);s.rotY=Math.atan2(s.nx,s.nz)}
+  for(const s of signs){if(inBuilding(s.x+s.nx*0.6,s.z+s.nz*0.6)){s.nx=-s.nx;s.nz=-s.nz}s.x+=s.nx*0.3;s.z+=s.nz*0.3;s.rotY=Math.atan2(s.nx,s.nz)}
 
-  // ── roads: ribbons draped on the terrain
-  const asphalt=C(0x34343f), lane=C(0x3d3d48), walk=C(0x8a8a9c), dash=C(0xe8c84a), nameIdx=new Map(), segs=[], RD=[];
+  // ── roads: ribbons draped on the terrain, with real lane widths and one-way / two-way markings
+  const asphalt=C(0x34343f), lane=C(0x3d3d48), walk=C(0x8a8a9c), yel=C(0xe8c438), wht=C(0xdce0e8), nameIdx=new Map(), segs=[], RD=[];
   for(const r of data.roads){
     const raw=r.p, pts=[];
     for(let i=0;i<raw.length-2;i+=2){
@@ -533,9 +544,25 @@ function buildWorld(data){
       const mb=roadC.at(e[0],e[1]), c=[e[0],H(e[0],e[1])+0.12,e[1]];let pv=null;
       for(let k=0;k<=8;k++){const a=k/8*6.283,v=[e[0]+Math.cos(a)*hw,0,e[1]+Math.sin(a)*hw];v[1]=H(v[0],v[2])+0.12;if(pv)mb.tri(c,pv,v,r.r?asphalt:lane);pv=v}
     }
-    if(r.r>=2)for(let i=0;i<N-1;i+=2){
-      const a=pts[i],b=pts[i+1],[nx,nz]=nrm[i],ax=lerp(a[0],b[0],.15),az=lerp(a[1],b[1],.15),bx=lerp(a[0],b[0],.85),bz=lerp(a[1],b[1],.85),ya=H(ax,az)+0.17,yb=H(bx,bz)+0.17;
-      dashC.at(ax,az).quad([ax+nx*.2,ya,az+nz*.2],[ax-nx*.2,ya,az-nz*.2],[bx-nx*.2,yb,bz-nz*.2],[bx+nx*.2,yb,bz+nz*.2],dash);
+    if(r.r>=2){
+      const stripe=(i,off,sw,col,dashed)=>{
+        const a=pts[i],b=pts[i+1],[nax,naz]=nrm[i],[nbx,nbz]=nrm[i+1];
+        const ax0=a[0]+nax*off,az0=a[1]+naz*off,bx0=b[0]+nbx*off,bz0=b[1]+nbz*off;
+        const ax=dashed?lerp(ax0,bx0,.15):ax0, az=dashed?lerp(az0,bz0,.15):az0;
+        const bx=dashed?lerp(ax0,bx0,.85):bx0, bz=dashed?lerp(az0,bz0,.85):bz0;
+        const ya=H(ax,az)+0.17, yb=H(bx,bz)+0.17;
+        dashC.at(ax,az).quad([ax+nax*sw,ya,az+naz*sw],[ax-nax*sw,ya,az-naz*sw],[bx-nbx*sw,yb,bz-nbz*sw],[bx+nbx*sw,yb,bz+nbz*sw],col);
+      };
+      const ln=r.l||2;
+      if(r.o!==0){                                                   // one-way multi-lane (Kalakaua, Kuhio, Ala Moana, H-1): white dashed lane dividers
+        if(ln>=2)for(let m=1;m<ln;m++){const off=lerp(-hw,hw,m/ln);for(let i=0;i<N-1;i+=2)stripe(i,off,0.14,wht,true)}
+      }else if(r.r>=3||ln>=4){                                       // two-way arterial (Kapahulu, King St): double solid yellow + white lane dashes
+        for(let i=0;i<N-1;i++){stripe(i,-0.22,0.095,yel,false);stripe(i,0.22,0.095,yel,false)}
+        const hl=Math.floor(ln/2);
+        if(hl>=2)for(const sd of[-1,1])for(let m=1;m<hl;m++){const off=sd*hw*m/hl;for(let i=0;i<N-1;i+=2)stripe(i,off,0.13,wht,true)}
+      }else{                                                         // smaller two-way collector: classic dashed yellow centerline
+        for(let i=0;i<N-1;i+=2)stripe(i,0,0.16,yel,true);
+      }
     }
     let ni=-1;
     if(r.n){                                                          // OSM has both "Kalakaua" and "Kalākaua": treat as one street, show the proper spelling
@@ -648,31 +675,83 @@ function buildWorld(data){
     blinkC.add(blinkMat);
   }
 
-  // ── gas stations (the real ones)
+  // ── gas stations (the real ones, with brand canopy colors and pole signs)
+  const GAS_BRANDS={
+    '76':   {fascia:0x14408a, roof:0xff6a14, pump:0xff6a14, sbg:'#123c84', sfg:'#ff9422'},
+    shell:  {fascia:0xf8f4e8, roof:0xffd020, pump:0xd82424, sbg:'#ffd020', sfg:'#d41e1e'},
+    texaco: {fascia:0xf0f0f4, roof:0xc82024, pump:0xc82024, sbg:'#b8181c', sfg:'#ffffff'},
+    aloha:  {fascia:0xf4efe4, roof:0x168a7a, pump:0xff8a24, sbg:'#0e584e', sfg:'#ffb840'},
+    hele:   {fascia:0xe8f0f8, roof:0x185aa6, pump:0x185aa6, sbg:'#144888', sfg:'#ffe040'},
+    '711':  {fascia:0xf2f2ee, roof:0x1b7d46, pump:0xef6a20, sbg:'#146638', sfg:'#ff9838'},
+    auto:   {fascia:0xf0e4c8, roof:0x3a8a88, pump:0xc84b31, sbg:'#265c5a', sfg:'#f5e2a8'},
+    gas:    {fascia:0xe8e8f0, roof:0xd03030, pump:0xd03030, sbg:'#b01818', sfg:'#ffe14f'},
+  };
   for(const f of data.fuel){
-    const cx=f[0],cz=f[1],y=H(cx,cz);if(y<0.6)continue;
-    const mb=worldC.at(cx,cz);
-    mb.box(cx-10,y+5.6,cz-6,cx+10,y+6.5,cz+6,C(0xe8e8f0),C(0xd03030));
+    const cx=f[0],cz=f[1],label=f[2]||'GAS',brand=f[3]||'gas',y=H(cx,cz);if(y<0.6)continue;
+    const br=GAS_BRANDS[brand]||GAS_BRANDS.gas, mb=worldC.at(cx,cz);
+    mb.box(cx-10,y+5.6,cz-6,cx+10,y+6.5,cz+6,C(br.fascia),C(br.roof));
+    mb.box(cx-10.1,y+6.25,cz-6.1,cx+10.1,y+6.55,cz+6.1,C(br.roof));
     for(const sx of[-9,9])for(const sz of[-5,5])mb.box(cx+sx-.3,y-1,cz+sz-.3,cx+sx+.3,y+5.6,cz+sz+.3,C(0xcccccc));
-    for(const sx of[-4,4])mb.box(cx+sx-.6,y,cz-.5,cx+sx+.6,y+2,cz+.5,C(0xd03030),white);
+    for(const sx of[-4,4])mb.box(cx+sx-.6,y,cz-.5,cx+sx+.6,y+2,cz+.5,C(br.pump),white);
     bulbC.at(cx,cz).flat(cx-8,cz-4,cx+8,cz+4,y+5.55,white);
     glowC.at(cx,cz).flat(cx-22,cz-18,cx+22,cz+18,y+0.35,white,guv);
     mb.box(cx+10.7,y-1,cz+6.7,cx+11.3,y+15,cz+7.3,C(0x888888));
-    signs.push({x:cx+11,y:y+16.5,z:cz+7,w:8,h:3.6,text:'GAS',rotY:0,gas:true},{x:cx+11,y:y+16.5,z:cz+7,w:8,h:3.6,text:'GAS',rotY:Math.PI/2,gas:true});
-    stations.push({x:cx,z:cz});
+    const sw=label.length>6?10:8;
+    signs.push({x:cx+11,y:y+16.5,z:cz+7,w:sw,h:3.6,text:label,rotY:0,gas:true,brand},{x:cx+11,y:y+16.5,z:cz+7,w:sw,h:3.6,text:label,rotY:Math.PI/2,gas:true,brand});
+    stations.push({x:cx,z:cz,name:label});
   }
 
-  // ── neon signs
+  // ── neon, hotel & gas signs: back-to-back front-facing quads so every sign reads left-to-right from either side
+  const signGeo=new THREE.BufferGeometry();
+  signGeo.setAttribute('position',new THREE.Float32BufferAttribute([
+    -0.5,-0.5, 0.04,  0.5,-0.5, 0.04,  0.5, 0.5, 0.04,  -0.5,-0.5, 0.04,  0.5, 0.5, 0.04, -0.5, 0.5, 0.04,
+     0.5,-0.5,-0.04, -0.5,-0.5,-0.04, -0.5, 0.5,-0.04,   0.5,-0.5,-0.04, -0.5, 0.5,-0.04,  0.5, 0.5,-0.04,
+  ],3));
+  signGeo.setAttribute('uv',new THREE.Float32BufferAttribute([
+    0,0, 1,0, 1,1, 0,0, 1,1, 0,1,
+    0,0, 1,0, 1,1, 0,0, 1,1, 0,1,
+  ],2));
+  signGeo.computeBoundingSphere();
+
   const signMats={}, neon=['#ff4fa3','#4ff0ff','#ffe14f','#7dff6b','#ff8a3c'];
+  const hotelCols=[['#122038','#ffd870'],['#3a1426','#ffb0c8'],['#102d34','#7ff0e4'],['#2c1b12','#ffe6b0']];
+  const shopFonts=[
+    fs=>'900 '+fs+'px Phosphate,"Arial Black",Impact,sans-serif',
+    fs=>'italic 900 '+fs+'px "Trebuchet MS","Arial Black",sans-serif',
+    fs=>'700 '+fs+'px Rockwell,"Arial Black",serif',
+    fs=>'900 '+fs+'px Impact,"Arial Black",sans-serif',
+    fs=>'700 '+fs+'px Futura,"Trebuchet MS",sans-serif',
+  ];
+  const hotelFonts=[
+    fs=>'700 '+fs+'px Futura,"Trebuchet MS",sans-serif',
+    fs=>'700 '+fs+'px Copperplate,Futura,serif',
+  ];
   for(const s of signs){
-    if(!signMats[s.text]){
-      const col=s.gas?'#ffe14f':s.closed?'#111111':pick(neon);
-      signMats[s.text]=new THREE.MeshBasicMaterial({side:THREE.DoubleSide,map:canvasTex(160,48,(g)=>{
-        g.fillStyle=s.gas?'#b01818':s.closed?'#ff8a1f':'#14081f';g.fillRect(0,0,160,48);g.strokeStyle=col;g.lineWidth=3;g.strokeRect(3,3,154,42);
-        g.fillStyle=col;g.font='900 '+(s.text.length>9?20:s.text.length>6?24:30)+'px "Courier New",monospace';g.textAlign='center';g.textBaseline='middle';g.fillText(s.text,80,25)})});
+    const mk=(s.gas?'G:'+s.brand:s.hotel?'H':s.closed?'X':'N')+':'+s.text;
+    if(!signMats[mk]){
+      let bg,fg,font;
+      const fs=Math.min(36,Math.max(18,Math.floor(236/Math.max(s.text.length,5)*1.55)));
+      if(s.gas){const br=GAS_BRANDS[s.brand]||GAS_BRANDS.gas;bg=br.sbg;fg=br.sfg;font='900 '+Math.min(40,fs+2)+'px "Arial Black",Impact,sans-serif'}
+      else if(s.closed){bg='#ff8a1f';fg='#111111';font='900 30px "Arial Narrow",Impact,"Arial Black",sans-serif'}
+      else if(s.hotel){[bg,fg]=pick(hotelCols);font=pick(hotelFonts)(Math.min(32,fs))}
+      else{bg='#14081f';fg=pick(neon);font=pick(shopFonts)(fs)}
+      signMats[mk]=new THREE.MeshBasicMaterial({side:THREE.FrontSide,map:canvasTex(256,64,(g)=>{
+        g.fillStyle=bg;g.fillRect(0,0,256,64);
+        if(s.gas&&s.text==='76'){
+          g.strokeStyle=fg;g.lineWidth=3;g.strokeRect(3,3,250,58);
+          g.fillStyle=fg;g.beginPath();g.arc(128,32,25,0,Math.PI*2);g.fill();
+          g.fillStyle=bg;g.font='900 34px "Arial Black",Impact,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('76',128,34);
+          return;
+        }
+        g.strokeStyle=fg;g.lineWidth=s.hotel?2:3;g.strokeRect(3,3,250,58);
+        if(s.hotel||s.closed){g.lineWidth=1;g.strokeRect(7,7,242,50)}
+        g.font=font;g.textAlign='center';g.textBaseline='middle';
+        if(!s.closed&&!s.gas){g.fillStyle='rgba(0,0,0,0.65)';g.fillText(s.text,130,35,232)}
+        g.fillStyle=fg;g.fillText(s.text,128,33,232);
+      })});
     }
-    const m=new THREE.Mesh(new THREE.PlaneGeometry(s.w,s.h),signMats[s.text]);
-    m.position.set(s.x,s.y,s.z);m.rotation.y=s.rotY;scene.add(m);
+    const m=new THREE.Mesh(signGeo,signMats[mk]);
+    m.scale.set(s.w,s.h,1);m.position.set(s.x,s.y,s.z);m.rotation.y=s.rotY;scene.add(m);
   }
 
   worldC.add(worldMat);for(const k in bldC)bldC[k].add(bldMats[k]);walkC.add(layer(1));roadC.add(layer(2));dashC.add(layer(3));bulbC.add(bulbMat);glowC.add(glowMat);
@@ -1528,16 +1607,17 @@ function step(dt){
   if(S.mode==='play'){
   // gas stations: pull in (or just roll through) and the can money goes straight into the tank.
     // This runs on an empty tank too, so you can coast in on fumes and be saved.
-    let at=false;for(const g of stations)if(Math.abs(S.x-g.x)<17&&Math.abs(S.z-g.z)<17)at=true;
+    let at=null;for(const g of stations)if(Math.abs(S.x-g.x)<17&&Math.abs(S.z-g.z)<17){at=g;break}
     if(at){
-      if(!S.pump)S.pump={spent:0,pct:0};
+      if(!S.pump)S.pump={spent:0,pct:0,name:at.name};
       const pct=Math.min(70*dt,100-S.fuel,S.cash/PCT_COST);
       if(pct>0.001){
         S.fuel+=pct;S.cash=Math.max(0,S.cash-pct*PCT_COST);S.pump.spent+=pct*PCT_COST;S.pump.pct+=pct;
         if(!(S.time-S.said.pump<0.25)){S.said.pump=S.time;blip(300+S.pump.pct*8,360+S.pump.pct*8)}
       }else if(!S.pump.told&&S.pump.spent<0.005&&S.fuel<99){S.pump.told=1;toast(pick(['No empties, no gas.','Cash only. You have lint.','The pump wants nickels.']))}
     }else if(S.pump){
-      if(S.pump.spent>=0.005)toast((S.pump.pct/100*TANK_GAL).toFixed(1)+' gal for '+money(S.pump.spent)+(S.cash<0.05?'. Broke again.':'. '+money(S.cash)+' left.'),3.2);
+      const where=S.pump.name&&S.pump.name!=='GAS'?' at '+S.pump.name:'';
+      if(S.pump.spent>=0.005)toast((S.pump.pct/100*TANK_GAL).toFixed(1)+' gal'+where+' for '+money(S.pump.spent)+(S.cash<0.05?'. Broke again.':'. '+money(S.cash)+' left.'),3.2);
       S.pump=null;
     }
   }

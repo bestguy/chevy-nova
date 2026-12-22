@@ -8,7 +8,7 @@ Sources (both free):
 
 Run:  python3 tools/build_map.py        (raw downloads are cached in data/raw; delete to refetch)
 """
-import io, json, math, os, urllib.parse, urllib.request
+import io, json, math, os, re, urllib.parse, urllib.request
 import numpy as np
 from PIL import Image
 from matplotlib.path import Path as MPath
@@ -105,6 +105,43 @@ RANK = {'motorway': 5, 'trunk': 5, 'primary': 4, 'secondary': 3, 'tertiary': 2, 
 r1 = lambda v: round(v, 1)
 flat = lambda p: [r1(c) for xy in p for c in xy]
 
+def fuel_info(t):
+    raw = (t.get('name') or t.get('brand') or '').strip()
+    lo = raw.lower()
+    if '76' in lo: return (raw.upper() if len(raw) <= 12 else '76', '76')
+    if 'shell' in lo: return ('SHELL', 'shell')
+    if 'texaco' in lo: return ('TEXACO', 'texaco')
+    if 'aloha' in lo: return ('ALOHA' if 'petroleum' in lo else 'ALOHA MART', 'aloha')
+    if 'hele' in lo: return ('HELE', 'hele')
+    if '7-eleven' in lo or '7-11' in lo: return ('7-ELEVEN', '711')
+    if 'auto' in lo or 'repair' in lo: return ('KAIMUKI AUTO', 'auto')
+    return (raw.upper()[:12] if raw else 'GAS', 'gas')
+
+def short_sign(name, kind):
+    s = name.strip()
+    if not s or re.fullmatch(r'[\d\s\-A-Za-z]{1,4}\s+\w+', s) and s[0].isdigit() and not s.startswith(('7-','76','808')):
+        return ''
+    if s == 'ABC': return 'ABC STORES'
+    if 'l&l' in s.lower() and 'barbecue' in s.lower(): return 'L&L BBQ'
+    if kind == 'H':
+        for pat in (r'\s+by\s+.*$', r'\s+Beach\s+Resort.*$', r'\s+Resort\s+and\s+Spa.*$', r'\s+and\s+Residences.*$', r'\s+at\s+Waikiki.*$', r'\s+Waikiki\s+Beach$'):
+            s = re.sub(pat, '', s, flags=re.I)
+        if len(s) > 18: s = re.sub(r'\s+(Hotel|Resort|Waikiki|Waikīkī)$', '', s, flags=re.I)
+    else:
+        if any(k in s.lower() for k in ('parking', 'garage', 'former ', 'elementary', 'church', 'apartment', 'condo', 'tower')):
+            return ''
+        if len(s) > 18: s = re.sub(r'\s+(Hawaii|Honolulu|Waikiki|Building|Center|Plaza|Natural Foods|Sporting Goods)$', '', s, flags=re.I)
+    s = s.strip()
+    if len(s) > 18:
+        words = s.split()
+        out = ''
+        for w in words:
+            cand = (out + ' ' + w).strip()
+            if len(cand) <= 18: out = cand
+            else: break
+        s = out or s[:18]
+    return s if len(s) >= 2 else ''
+
 roads, buildings, fuel, water, green, sandp, canals = [], [], [], [], [], [], []
 for el in main:
     t = el.get('tags', {})
@@ -114,7 +151,8 @@ for el in main:
             b = el.get('bounds')
             if not b: continue
             c = proj((b['minlat'] + b['maxlat']) / 2, (b['minlon'] + b['maxlon']) / 2)
-        fuel.append([r1(c[0]), r1(c[1])])
+        lbl, br = fuel_info(t)
+        fuel.append([r1(c[0]), r1(c[1]), lbl, br])
     if el['type'] == 'way' and 'highway' in t:
         if t.get('area') == 'yes' or t.get('service') in ('parking_aisle', 'driveway', 'drive-through'): continue
         k = t['highway'].replace('_link', '')
@@ -123,7 +161,16 @@ for el in main:
         # one-way: 1 = along the way's direction, -1 = against it, 0 = two-way (motorways and roundabouts are one-way by default)
         ow = t.get('oneway', 'yes' if k == 'motorway' or t.get('junction') == 'roundabout' else 'no')
         o = 1 if ow in ('yes', 'true', '1') else -1 if ow in ('-1', 'reverse') else 0
-        roads.append({'n': t.get('name', ''), 'w': WIDTH[k] * (0.8 if t['highway'].endswith('_link') else 1), 'r': RANK[k], 'o': o, 'p': flat(p)})
+        ln = 0
+        if 'lanes' in t:
+            try: ln = max(1, min(7, int(t['lanes'])))
+            except ValueError: ln = 0
+        if ln:
+            w = max(5.5, min(24.0, ln * 3.4 + 1.8))
+        else:
+            w = WIDTH[k] * (0.8 if t['highway'].endswith('_link') else 1)
+            ln = max(1, round((w - 1.8) / 3.4))
+        roads.append({'n': t.get('name', ''), 'w': r1(w), 'l': ln, 'r': RANK[k], 'o': o, 'p': flat(p)})
     elif el['type'] == 'way' and 'building' in t:
         p = pts(el['geometry'])
         if len(p) < 4 or p[0] != p[-1]: continue
@@ -150,6 +197,9 @@ for el in main:
         elif bt in ('commercial', 'retail', 'supermarket', 'kiosk') or 'shop' in t or am in ('restaurant', 'fast_food', 'cafe', 'bar', 'bank', 'ice_cream', 'pub', 'nightclub'): kind = 'R'
         else: kind = 'y'
         rec = {'h': r1(h), 't': kind, 'p': flat(p[:-1])}
+        if kind in ('R', 'H') and t.get('name'):
+            sn = short_sign(t['name'], kind)
+            if sn: rec['n'] = sn
         bc = t.get('building:colour', '').strip().lower()
         if bc:
             cmap = {'white': '#f4f1ea', 'pink': '#f498ae', 'tan': '#d8c3a0', 'gray': '#9a9da4', 'grey': '#9a9da4', 'black': '#4e525c'}
