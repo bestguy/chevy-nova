@@ -7,21 +7,9 @@
 <style>
   html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:"Courier New",ui-monospace,monospace;font-weight:900;color:#fff;user-select:none}
   #c{position:fixed;inset:0;width:100vw;height:100vh;image-rendering:pixelated;display:block}
-  #dash{position:fixed;left:50%;bottom:0;transform:translateX(-50%);width:min(96vw,780px);height:auto;display:block;pointer-events:none;filter:drop-shadow(0 -3px 0 rgba(0,0,0,.5))}
-  #dash.low #fuelNeedle{animation:blink .4s steps(2) infinite}
-  /* Honolulu-style street blades: green, rounded, block number + arrow on a raised tab, small raised suffix */
-  #street{position:absolute;left:50%;top:8px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;white-space:nowrap;text-shadow:none;font-family:"Arial Narrow","Helvetica Neue",Helvetica,Arial,sans-serif;font-weight:700;color:#fff}
-  .blade{position:relative;background:#1f8b63;border-radius:8px;padding:5px 18px 4px;font-size:32px;letter-spacing:3px;line-height:1;margin-top:22px;box-shadow:0 3px 0 rgba(0,0,0,.45),inset 0 0 0 1px rgba(255,255,255,.12)}
-  .blade .tab{position:absolute;left:50%;bottom:calc(100% - 1px);transform:translateX(-50%);background:#1f8b63;border-radius:8px 8px 0 0;padding:3px 12px 0;font-size:17px;letter-spacing:2px;box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
-  .blade .sfx{font-size:.42em;letter-spacing:1px;vertical-align:top;position:relative;top:.3em;margin-left:8px}
-  /* the cross street lives behind the main blade and pops up from behind it at an intersection */
-  .blade.cross{position:absolute;left:50%;bottom:calc(100% - 9px);margin:0;font-size:21px;padding:4px 13px 3px;filter:brightness(.86);z-index:-1;
-    transform:translate(-50%,125%) scale(.7);opacity:0;transition:transform .28s ease-in,opacity .1s linear .18s}
-  #street{transition:top .3s ease-out}
-  #street.x{top:40px}                       /* the main blade drops a little to make room */
-  .blade.cross.show{transform:translate(-50%,0) rotate(-4deg);opacity:1;transition:transform .42s cubic-bezier(.3,1.6,.5,1),opacity .08s linear}
-  .blade.cross .tab{font-size:12px;padding:2px 9px 0}
-  .blade.plain{margin-top:6px}
+  #dash{position:fixed;left:50%;bottom:0;transform:translateX(-50%);width:min(96vw,780px);aspect-ratio:540/120;height:auto;display:block;pointer-events:none;image-rendering:pixelated;filter:drop-shadow(0 -3px 0 rgba(0,0,0,.5))}
+  /* Honolulu-style street blades: drawn onto a canvas at the 3D canvas's pixel pitch so even the pop-up animation matches */
+  #street{position:absolute;left:50%;top:0;transform:translateX(-50%);width:min(96vw,800px);aspect-ratio:800/140;height:auto;display:block;pointer-events:none;image-rendering:pixelated}
   #hud{position:fixed;top:0;left:0;right:0;display:flex;justify-content:flex-end;align-items:flex-start;padding:14px 18px;pointer-events:none;text-shadow:2px 2px 0 #000}
   .panel{background:rgba(10,8,30,.72);border:3px solid #ffd23f;border-radius:6px;padding:4px 12px 6px}
   #cash{font-size:24px;text-align:center;color:#7dff6b;margin-top:2px}
@@ -47,7 +35,7 @@
 <canvas id="c"></canvas>
 
 <div id="hud">
-  <div id="street"><div class="blade cross" id="bladeX"></div><div class="blade" id="bladeM"></div></div>
+  <canvas id="street" width="800" height="140"></canvas>
   <div class="panel" id="fuelP">
     <div id="cash">35&cent;</div>
     <div id="gasdir">GAS 57&cent;/GAL <span id="arrow">&#9650;</span> <span id="gasdist"></span></div>
@@ -55,11 +43,12 @@
 </div>
 
 <!-- instrument panel, after the real mid-70s Nova dash (dash.png): fuel | strip speedometer + odometer + PRNDL | clock -->
-<svg id="dash" viewBox="0 0 540 120" shape-rendering="crispEdges" font-family="Helvetica,Arial,sans-serif" font-weight="700">
+<!-- static faceplate lives as SVG and is baked once per resolution onto #dash so its pixels match the 3D canvas; moving needles/lamps/digits draw on top -->
+<canvas id="dash" width="540" height="120"></canvas>
+<template id="dashTpl"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 120" shape-rendering="crispEdges" font-family="Helvetica,Arial,sans-serif" font-weight="700">
   <defs>
     <linearGradient id="wood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6b3f22"/><stop offset="0.5" stop-color="#4a2a15"/><stop offset="1" stop-color="#5e361c"/></linearGradient>
     <pattern id="grain" width="90" height="9" patternUnits="userSpaceOnUse"><path d="M0 2h38M50 2h40M12 5h60M0 8h22M34 8h56" stroke="#2f190b" stroke-width="0.8" opacity="0.55"/></pattern>
-    <clipPath id="speedoClip"><rect x="124" y="10" width="308" height="66"/></clipPath>
   </defs>
   <rect width="540" height="120" fill="url(#wood)"/><rect width="540" height="120" fill="url(#grain)"/>
   <rect x="0" y="0" width="540" height="3" fill="#2a1508"/>
@@ -69,41 +58,25 @@
   <circle cx="63" cy="60" r="43" fill="#17181a" stroke="#d6d1bd" stroke-width="2" shape-rendering="auto"/>
   <line x1="42.9" y1="61.9" x2="37.0" y2="56.6" stroke="#f3efdf" stroke-width="2"/><line x1="50.8" y1="52.6" x2="48.8" y2="48.0" stroke="#f3efdf" stroke-width="1"/><line x1="63.0" y1="53.0" x2="63.0" y2="45.0" stroke="#f3efdf" stroke-width="2"/><line x1="75.2" y1="52.6" x2="77.2" y2="48.0" stroke="#f3efdf" stroke-width="1"/><line x1="83.1" y1="61.9" x2="89.0" y2="56.6" stroke="#f3efdf" stroke-width="2"/>
   <text x="31" y="72" font-size="13" text-anchor="middle" fill="#ff5a3a">E</text><text x="63" y="38" font-size="10" text-anchor="middle" fill="#f3efdf">&#189;</text><text x="95" y="72" font-size="13" text-anchor="middle" fill="#f3efdf">F</text>
-  <g id="fuelNeedle" shape-rendering="auto"><line x1="63" y1="82" x2="63" y2="47" stroke="#ff5a1f" stroke-width="2.6" stroke-linecap="round"/></g>
-  <circle cx="63" cy="80" r="4" fill="#2a2a2c" stroke="#777" shape-rendering="auto"/>
 
   <!-- speedometer -->
   <rect x="122" y="8" width="312" height="70" rx="4" fill="#0b0d0e" stroke="#9c9a8c" stroke-width="2"/>
   <text x="132" y="20" font-size="5.5" fill="#cfcab5">MPH</text><text x="183" y="64" font-size="5" fill="#58c8c0">km/h</text>
   <text x="278" y="74.5" font-size="5.6" text-anchor="middle" fill="#cfcab5" letter-spacing="0.6">UNLEADED FUEL ONLY</text>
   <line x1="159.4" y1="47" x2="396.6" y2="47" stroke="#e9e2c4" stroke-width="1"/><line x1="146.4" y1="37" x2="159.4" y2="47" stroke="#e9e2c4" stroke-width="1.6" shape-rendering="auto"/><text x="138.6" y="32" font-size="11" text-anchor="middle" fill="#f3efdf">0</text><line x1="173.6" y1="41.5" x2="179.6" y2="47" stroke="#e9e2c4" stroke-width="0.9" shape-rendering="auto"/><line x1="187.1" y1="37" x2="196.1" y2="47" stroke="#e9e2c4" stroke-width="1.6" shape-rendering="auto"/><text x="181.7" y="32" font-size="11" text-anchor="middle" fill="#f3efdf">10</text><line x1="205.9" y1="41.5" x2="210.0" y2="47" stroke="#e9e2c4" stroke-width="0.9" shape-rendering="auto"/><line x1="216.1" y1="37" x2="222.2" y2="47" stroke="#e9e2c4" stroke-width="1.6" shape-rendering="auto"/><text x="212.4" y="32" font-size="11" text-anchor="middle" fill="#f3efdf">20</text><line x1="230.4" y1="41.5" x2="233.1" y2="47" stroke="#e9e2c4" stroke-width="0.9" shape-rendering="auto"/><line x1="239.2" y1="37" x2="243.1" y2="47" stroke="#e9e2c4" stroke-width="1.6" shape-rendering="auto"/><text x="236.9" y="32" font-size="11" text-anchor="middle" fill="#f3efdf">30</text><line x1="250.8" y1="41.5" x2="252.3" y2="47" stroke="#e9e2c4" stroke-width="0.9" shape-rendering="auto"/><line x1="259.3" y1="37" x2="261.1" y2="47" stroke="#e9e2c4" stroke-width="1.6" shape-rendering="auto"/><text x="258.2" y="32" font-size="11" text-anchor="middle" fill="#f3efdf">40</text><line x1="269.1" y1="41.5" x2="269.6" y2="47" stroke="#e9e2c4" stroke-width="0.9" shape-rendering="auto"/><line x1="278.0" y1="37" x2="278.0" y2="47" stroke="#e9e2c4" stroke-width="1.6" shape-rendering="auto"/><text x="278.0" y="32" font-size="11" text-anchor="middle" fill="#f3efdf">50</text><line x1="286.9" y1="41.5" x2="286.4" y2="47" stroke="#e9e2c4" stroke-width="0.9" shape-rendering="auto"/><line x1="296.7" y1="37" x2="294.9" y2="47" stroke="#ff8a2a" stroke-width="1.6" shape-rendering="auto"/><text x="297.8" y="32" font-size="11" text-anchor="middle" fill="#f3efdf">60</text><line x1="305.2" y1="41.5" x2="303.7" y2="47" stroke="#ff8a2a" stroke-width="0.9" shape-rendering="auto"/><line x1="316.8" y1="37" x2="312.9" y2="47" stroke="#ff8a2a" stroke-width="1.6" shape-rendering="auto"/><text x="319.1" y="32" font-size="11" text-anchor="middle" fill="#f3efdf">70</text><line x1="325.6" y1="41.5" x2="322.9" y2="47" stroke="#ff8a2a" stroke-width="0.9" shape-rendering="auto"/><line x1="339.9" y1="37" x2="333.8" y2="47" stroke="#ff8a2a" stroke-width="1.6" shape-rendering="auto"/><text x="343.6" y="32" font-size="11" text-anchor="middle" fill="#f3efdf">80</text><line x1="350.1" y1="41.5" x2="346.0" y2="47" stroke="#ff8a2a" stroke-width="0.9" shape-rendering="auto"/><line x1="368.9" y1="37" x2="359.9" y2="47" stroke="#ff8a2a" stroke-width="1.6" shape-rendering="auto"/><text x="374.3" y="32" font-size="11" text-anchor="middle" fill="#f3efdf">90</text><line x1="382.4" y1="41.5" x2="376.4" y2="47" stroke="#ff8a2a" stroke-width="0.9" shape-rendering="auto"/><line x1="409.6" y1="37" x2="396.6" y2="47" stroke="#ff8a2a" stroke-width="1.6" shape-rendering="auto"/><text x="417.4" y="32" font-size="10" text-anchor="middle" fill="#f3efdf">100</text><line x1="165.9" y1="52" x2="171.1" y2="56" stroke="#58c8c0" stroke-width="0.9" shape-rendering="auto"/><text x="176.3" y="64" font-size="6" text-anchor="middle" fill="#58c8c0">0</text><line x1="207.2" y1="52" x2="210.5" y2="56" stroke="#58c8c0" stroke-width="0.9" shape-rendering="auto"/><text x="213.8" y="64" font-size="6" text-anchor="middle" fill="#58c8c0">20</text><line x1="235.3" y1="52" x2="237.3" y2="56" stroke="#58c8c0" stroke-width="0.9" shape-rendering="auto"/><text x="239.3" y="64" font-size="6" text-anchor="middle" fill="#58c8c0">40</text><line x1="257.6" y1="52" x2="258.5" y2="56" stroke="#58c8c0" stroke-width="0.9" shape-rendering="auto"/><text x="259.5" y="64" font-size="6" text-anchor="middle" fill="#58c8c0">60</text><line x1="277.6" y1="52" x2="277.6" y2="56" stroke="#58c8c0" stroke-width="0.9" shape-rendering="auto"/><text x="277.6" y="64" font-size="6" text-anchor="middle" fill="#58c8c0">80</text><line x1="297.5" y1="52" x2="296.6" y2="56" stroke="#58c8c0" stroke-width="0.9" shape-rendering="auto"/><text x="295.7" y="64" font-size="6" text-anchor="middle" fill="#58c8c0">100</text><line x1="319.6" y1="52" x2="317.7" y2="56" stroke="#58c8c0" stroke-width="0.9" shape-rendering="auto"/><text x="315.7" y="64" font-size="6" text-anchor="middle" fill="#58c8c0">120</text><line x1="347.3" y1="52" x2="344.1" y2="56" stroke="#58c8c0" stroke-width="0.9" shape-rendering="auto"/><text x="340.9" y="64" font-size="6" text-anchor="middle" fill="#58c8c0">140</text><line x1="387.7" y1="52" x2="382.6" y2="56" stroke="#58c8c0" stroke-width="0.9" shape-rendering="auto"/><text x="377.5" y="64" font-size="6" text-anchor="middle" fill="#58c8c0">160</text>
-  <!-- turn-signal tell-tales: at the outer ends, under the 0 and the 100, level with the km/h numerals (as on the real panel) -->
-  <polygon id="sigL" points="128,62 148,56.5 148,67.5" fill="#0f2a14" shape-rendering="auto"/><polygon id="sigR" points="428,62 408,56.5 408,67.5" fill="#0f2a14" shape-rendering="auto"/>
-  <!-- high-beam tell-tale: a light blue dash under the 50 and over the km/h 80 -->
-  <rect id="hiBeam" x="270.5" y="48.4" width="15" height="2.6" rx="1.2" fill="#0d222c" shape-rendering="auto"/>
-  <text id="grade" x="130" y="74.5" font-size="6.5" fill="#7dff6b"></text>
-  <g clip-path="url(#speedoClip)" shape-rendering="auto"><line id="spdNeedle" x1="278" y1="138" x2="145.1" y2="36" stroke="#ff5a1f" stroke-width="3" stroke-linecap="round"/></g>
 
-  <!-- warning lamps: the lettering only shows when the lamp is lit -->
-  <rect id="warnGEN" x="130" y="87" width="40" height="13" rx="1.5" fill="#1b1410" stroke="#3a2a1c" stroke-width="1"/><text id="warnGENt" x="150" y="96.3" font-size="7.2" text-anchor="middle" fill="#1b1410" letter-spacing="0.5">GEN</text><rect id="warnTEMP" x="174" y="87" width="40" height="13" rx="1.5" fill="#1b1410" stroke="#3a2a1c" stroke-width="1"/><text id="warnTEMPt" x="194" y="96.3" font-size="7.2" text-anchor="middle" fill="#1b1410" letter-spacing="0.5">TEMP</text><rect id="warnBRAKE" x="342" y="87" width="40" height="13" rx="1.5" fill="#1b1410" stroke="#3a2a1c" stroke-width="1"/><text id="warnBRAKEt" x="362" y="96.3" font-size="7.2" text-anchor="middle" fill="#1b1410" letter-spacing="0.5">BRAKE</text><rect id="warnOIL" x="386" y="87" width="40" height="13" rx="1.5" fill="#1b1410" stroke="#3a2a1c" stroke-width="1"/><text id="warnOILt" x="406" y="96.3" font-size="7.2" text-anchor="middle" fill="#1b1410" letter-spacing="0.5">OIL</text>
+  <!-- warning lamp housings (unlit) -->
+  <rect x="130" y="87" width="40" height="13" rx="1.5" fill="#1b1410" stroke="#3a2a1c" stroke-width="1"/><rect x="174" y="87" width="40" height="13" rx="1.5" fill="#1b1410" stroke="#3a2a1c" stroke-width="1"/><rect x="342" y="87" width="40" height="13" rx="1.5" fill="#1b1410" stroke="#3a2a1c" stroke-width="1"/><rect x="386" y="87" width="40" height="13" rx="1.5" fill="#1b1410" stroke="#3a2a1c" stroke-width="1"/>
 
-  <!-- lower window: odometer above the gear indicator (P R N D L2 L1), as on the real panel -->
+  <!-- lower window: odometer drum wells above the gear indicator -->
   <rect x="222" y="80" width="112" height="38" rx="3" fill="#121212" stroke="#9c9a8c" stroke-width="1.5"/>
-<rect x="236" y="83" width="13" height="15" fill="#050505" stroke="#555" stroke-width="0.5"/><clipPath id="odc0"><rect x="236" y="83.5" width="13" height="14"/></clipPath><g clip-path="url(#odc0)"><g id="od0" font-size="11" text-anchor="middle" fill="#f3efdf"><text x="242.5" y="94.5">0</text><text x="242.5" y="109.5">1</text></g></g><rect x="250" y="83" width="13" height="15" fill="#050505" stroke="#555" stroke-width="0.5"/><clipPath id="odc1"><rect x="250" y="83.5" width="13" height="14"/></clipPath><g clip-path="url(#odc1)"><g id="od1" font-size="11" text-anchor="middle" fill="#f3efdf"><text x="256.5" y="94.5">0</text><text x="256.5" y="109.5">1</text></g></g><rect x="264" y="83" width="13" height="15" fill="#050505" stroke="#555" stroke-width="0.5"/><clipPath id="odc2"><rect x="264" y="83.5" width="13" height="14"/></clipPath><g clip-path="url(#odc2)"><g id="od2" font-size="11" text-anchor="middle" fill="#f3efdf"><text x="270.5" y="94.5">0</text><text x="270.5" y="109.5">1</text></g></g><rect x="278" y="83" width="13" height="15" fill="#050505" stroke="#555" stroke-width="0.5"/><clipPath id="odc3"><rect x="278" y="83.5" width="13" height="14"/></clipPath><g clip-path="url(#odc3)"><g id="od3" font-size="11" text-anchor="middle" fill="#f3efdf"><text x="284.5" y="94.5">0</text><text x="284.5" y="109.5">1</text></g></g><rect x="292" y="83" width="13" height="15" fill="#f1eee0" stroke="#555" stroke-width="0.5"/><clipPath id="odc4"><rect x="292" y="83.5" width="13" height="14"/></clipPath><g clip-path="url(#odc4)"><g id="od4" font-size="11" text-anchor="middle" fill="#111"><text x="298.5" y="94.5">0</text><text x="298.5" y="109.5">1</text></g></g><rect x="306" y="83" width="13" height="15" fill="#f1eee0" stroke="#555" stroke-width="0.5"/><clipPath id="odc5"><rect x="306" y="83.5" width="13" height="14"/></clipPath><g clip-path="url(#odc5)"><g id="od5" font-size="11" text-anchor="middle" fill="#111"><text x="312.5" y="94.5">0</text><text x="312.5" y="109.5">1</text></g></g>
-  <rect id="gearBox" x="231" y="104" width="14" height="11.5" fill="#ff5a1f" opacity="0.9"/>
-  <text id="gearP" x="238" y="113" font-size="9.5" text-anchor="middle" fill="#8d8a7c">P</text><text id="gearR" x="254" y="113" font-size="9.5" text-anchor="middle" fill="#8d8a7c">R</text><text id="gearN" x="270" y="113" font-size="9.5" text-anchor="middle" fill="#8d8a7c">N</text><text id="gearD" x="286" y="113" font-size="9.5" text-anchor="middle" fill="#8d8a7c">D</text><text id="gearL2" x="302" y="113" font-size="9.5" text-anchor="middle" fill="#8d8a7c">L<tspan font-size="5.5" dy="1.2">2</tspan></text><text id="gearL1" x="318" y="113" font-size="9.5" text-anchor="middle" fill="#8d8a7c">L<tspan font-size="5.5" dy="1.2">1</tspan></text>
+  <rect x="236" y="83" width="13" height="15" fill="#050505" stroke="#555" stroke-width="0.5"/><rect x="250" y="83" width="13" height="15" fill="#050505" stroke="#555" stroke-width="0.5"/><rect x="264" y="83" width="13" height="15" fill="#050505" stroke="#555" stroke-width="0.5"/><rect x="278" y="83" width="13" height="15" fill="#050505" stroke="#555" stroke-width="0.5"/><rect x="292" y="83" width="13" height="15" fill="#f1eee0" stroke="#555" stroke-width="0.5"/><rect x="306" y="83" width="13" height="15" fill="#f1eee0" stroke="#555" stroke-width="0.5"/>
 
   <!-- clock -->
   <rect x="442" y="8" width="88" height="104" rx="5" fill="#0b0b0c" stroke="#9c9a8c" stroke-width="2"/>
   <circle cx="486" cy="60" r="38" fill="#17181a" stroke="#d6d1bd" stroke-width="2" shape-rendering="auto"/>
   <line x1="486.0" y1="34.0" x2="486.0" y2="28.0" stroke="#f3efdf" stroke-width="2"/><line x1="500.5" y1="34.9" x2="502.0" y2="32.3" stroke="#f3efdf" stroke-width="1"/><line x1="511.1" y1="45.5" x2="513.7" y2="44.0" stroke="#f3efdf" stroke-width="1"/><line x1="512.0" y1="60.0" x2="518.0" y2="60.0" stroke="#f3efdf" stroke-width="2"/><line x1="511.1" y1="74.5" x2="513.7" y2="76.0" stroke="#f3efdf" stroke-width="1"/><line x1="500.5" y1="85.1" x2="502.0" y2="87.7" stroke="#f3efdf" stroke-width="1"/><line x1="486.0" y1="86.0" x2="486.0" y2="92.0" stroke="#f3efdf" stroke-width="2"/><line x1="471.5" y1="85.1" x2="470.0" y2="87.7" stroke="#f3efdf" stroke-width="1"/><line x1="460.9" y1="74.5" x2="458.3" y2="76.0" stroke="#f3efdf" stroke-width="1"/><line x1="460.0" y1="60.0" x2="454.0" y2="60.0" stroke="#f3efdf" stroke-width="2"/><line x1="460.9" y1="45.5" x2="458.3" y2="44.0" stroke="#f3efdf" stroke-width="1"/><line x1="471.5" y1="34.9" x2="470.0" y2="32.3" stroke="#f3efdf" stroke-width="1"/>
-  <g shape-rendering="auto">
-    <line id="clkH" x1="486" y1="60" x2="486" y2="42" stroke="#f3efdf" stroke-width="3" stroke-linecap="round"/>
-    <line id="clkM" x1="486" y1="60" x2="486" y2="32" stroke="#f3efdf" stroke-width="2" stroke-linecap="round"/>
-    <line id="clkS" x1="486" y1="66" x2="486" y2="30" stroke="#ff5a1f" stroke-width="1"/>
-    <circle cx="486" cy="60" r="3" fill="#ff5a1f"/>
-  </g>
-</svg>
+</svg></template>
 <div id="toast"></div>
 
 <div id="credit"></div>
@@ -192,11 +165,37 @@ const scene=new THREE.Scene();
 scene.fog=new THREE.Fog(0xd98a5a,90,1900);
 const camera=new THREE.PerspectiveCamera(62,1,1,3200);
 let LINES=600;                                              // vertical render resolution; press L in game to cycle 300 / 450 / 600
+const dashEl=$('dash'), dashCtx=dashEl.getContext('2d'), dashBg=document.createElement('canvas');
+let dashBgReady=false, dashGen=0;
+function resizeDash(s){
+  const cssW=Math.min(innerWidth*0.96,780), w=Math.max(1,Math.round(cssW/s)), h=Math.max(1,Math.round(cssW*120/540/s));
+  if(dashEl.width===w&&dashEl.height===h&&dashGen)return;
+  dashEl.width=w;dashEl.height=h;
+  const svg=$('dashTpl').content.firstElementChild.cloneNode(true);
+  svg.setAttribute('width',w);svg.setAttribute('height',h);
+  const xml=new XMLSerializer().serializeToString(svg), gen=++dashGen, img=new Image();
+  img.onload=()=>{
+    if(gen!==dashGen)return;
+    dashBg.width=w;dashBg.height=h;
+    const g=dashBg.getContext('2d');g.clearRect(0,0,w,h);g.drawImage(img,0,0,w,h);
+    dashBgReady=true;
+    if(!G&&typeof S!=='undefined')drawDash();
+  };
+  img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(xml);
+}
+const SIGN_W=800, SIGN_H=140, signEl=$('street'), signCtx=signEl.getContext('2d');
+let signDirty=true;
+function resizeSign(s){
+  const cssW=Math.min(innerWidth*0.96,SIGN_W), w=Math.max(1,Math.round(cssW/s)), h=Math.max(1,Math.round(cssW*SIGN_H/SIGN_W/s));
+  if(signEl.width===w&&signEl.height===h)return;
+  signEl.width=w;signEl.height=h;signDirty=true;
+}
 function resize(){
   const s=Math.max(1,innerHeight/LINES);                    // stretch factor to fill the window (hard pixel edges)
   renderer.setSize(Math.round(innerWidth/s),Math.round(innerHeight/s),false);
   ps1Grid.value.set(220,165).multiplyScalar(LINES/300);     // keep the vertex wobble the same size in screen pixels
   camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
+  resizeDash(s);resizeSign(s);
 }
 addEventListener('resize',resize);resize();
 
@@ -1169,10 +1168,11 @@ function streetName(){
   return c===2?'The Beach':c===1?'Somebody\u2019s Lawn':(S.y-1.2)/1.4>40?'Diamond Head':'Off Road';
 }
 
-// The street sign as HTML: one blade for the street you're on, a second (smaller, crossed) one at an intersection.
+// Honolulu-style street blades: one blade for the street you're on, a second (smaller, crossed) one popping up from behind at intersections.
 // Block numbers are invented but plausible: they climb heading Diamond Head-wards on cross-town streets and
 // mauka (inland) on the others, and the arrow points the way they increase, relative to the car.
 const SFX={Ave:'AV',St:'ST',Blvd:'BL',Rd:'RD',Dr:'DR',Hwy:'HWY',Pl:'PL',Ln:'LN',Way:'WAY',Freeway:'FWY',Loop:'LP',Circle:'CIR',Court:'CT',Terrace:'TER'};
+const SIGN_FONT='"Arial Narrow","Helvetica Neue",Helvetica,Arial,sans-serif';
 function blade(name,d){
   const w=name.split(' '), sfx=w.length>1&&SFX[w[w.length-1]]?SFX[w.pop()]:'';
   let tab='';
@@ -1183,14 +1183,97 @@ function blade(name,d){
     else{if(ez>0){ex=-ex;ez=-ez}num=100+(B.z1-S.z)/8}
     const fx=Math.sin(S.h),fz=Math.cos(S.h),f=ex*fx+ez*fz,lf=ex*fz-ez*fx;
     const arrow=Math.abs(f)>Math.abs(lf)?(f>0?'\u2191':'\u2193'):(lf>0?'\u2190':'\u2192');
-    tab='<div class="tab">'+arrow+' '+Math.floor(num/10)*10+'</div>';
+    tab=arrow+' '+Math.floor(num/10)*10;
   }
-  return tab+w.join(' ').toUpperCase()+(sfx?'<span class="sfx">'+sfx+'</span>':'');
+  const text=w.join(' ').toUpperCase();
+  return {tab,text,sfx,key:tab+'|'+text+'|'+sfx};
 }
-let signM='',signX='',signPlain=null,signShow=null;
-function updateSign(){
+function cbez(t,x1,y1,x2,y2){
+  let u=t;
+  for(let i=0;i<5;i++){
+    const m=1-u, x=3*m*m*u*x1+3*m*u*u*x2+u*u*u-t, dx=3*m*m*x1+6*m*u*(x2-x1)+3*u*u*(1-x2);
+    if(Math.abs(x)<1e-4||dx<1e-5)break;
+    u=clamp(u-x/dx,0,1);
+  }
+  const m=1-u;return 3*m*m*u*y1+3*m*u*u*y2+u*u*u;
+}
+function drawBlade(g,b,isCross){
+  const fs=isCross?21:32, ls=isCross?2.2:3, padX=isCross?13:18, padT=isCross?4:5, padB=isCross?3:4, bh=fs+padT+padB, r=isCross?6:8;
+  const sfxFs=fs*0.42, sfxGap=isCross?5:8;
+  const tabFs=isCross?12:17, tabLs=isCross?1.5:2, tabPadX=isCross?9:12, tabH=isCross?14:20;
+  const setLs=v=>{if('letterSpacing' in g)g.letterSpacing=v+'px'};
+
+  g.font='700 '+fs+'px '+SIGN_FONT;setLs(ls);const mainW=g.measureText(b.text).width;
+  let sfxW=0;if(b.sfx){g.font='700 '+sfxFs+'px '+SIGN_FONT;setLs(1);sfxW=g.measureText(b.sfx).width}
+  let tabW=0;if(b.tab){g.font='700 '+tabFs+'px '+SIGN_FONT;setLs(tabLs);tabW=g.measureText(b.tab).width+tabPadX*2}
+  const cw=mainW+(b.sfx?sfxGap+sfxW:0), bw=Math.max(cw+padX*2,tabW+r*2);
+  const fit=Math.min(1,(SIGN_W-36)/bw);
+
+  g.save();
+  if(fit<1)g.scale(fit,fit);
+  const bg=isCross?'#1b7855':'#1f8b63', fg=isCross?'#dcdcdc':'#ffffff', rim=isCross?'rgba(255,255,255,0.10)':'rgba(255,255,255,0.14)';
+
+  // drop shadow + rounded body + inner rim
+  g.fillStyle='rgba(0,0,0,0.45)';rrect(g,-bw/2,3,bw,bh,r);g.fill();
+  g.fillStyle=bg;rrect(g,-bw/2,0,bw,bh,r);g.fill();
+  g.strokeStyle=rim;g.lineWidth=1;rrect(g,-bw/2+0.5,0.5,bw-1,bh-1,r-0.5);g.stroke();
+
+  // raised block-number tab (overlaps 2 px into body to erase the top rim seamlessly)
+  if(b.tab){
+    const tr=r, tx=-tabW/2, ty=-tabH;
+    g.beginPath();g.moveTo(tx,2);g.lineTo(tx,ty+tr);g.arcTo(tx,ty,tx+tr,ty,tr);g.lineTo(tx+tabW-tr,ty);g.arcTo(tx+tabW,ty,tx+tabW,ty+tr,tr);g.lineTo(tx+tabW,2);g.closePath();
+    g.fillStyle=bg;g.fill();
+    g.beginPath();g.moveTo(tx+0.5,0.5);g.lineTo(tx+0.5,ty+tr);g.arcTo(tx+0.5,ty+0.5,tx+tr,ty+0.5,tr-0.5);g.lineTo(tx+tabW-tr,ty+0.5);g.arcTo(tx+tabW-0.5,ty+0.5,tx+tabW-0.5,ty+tr,tr-0.5);g.lineTo(tx+tabW-0.5,0.5);
+    g.strokeStyle=rim;g.lineWidth=1;g.stroke();
+    g.font='700 '+tabFs+'px '+SIGN_FONT;setLs(tabLs);g.fillStyle=fg;g.textAlign='center';g.textBaseline='middle';
+    g.fillText(b.tab,0,ty+tabH*0.56);
+  }
+
+  // street name + raised suffix
+  const x0=-cw/2;
+  g.font='700 '+fs+'px '+SIGN_FONT;setLs(ls);g.fillStyle=fg;g.textAlign='left';g.textBaseline='alphabetic';
+  g.fillText(b.text,x0,padT+fs*0.82);
+  if(b.sfx){g.font='700 '+sfxFs+'px '+SIGN_FONT;setLs(1);g.fillText(b.sfx,x0+mainW+sfxGap,padT+sfxFs*0.95)}
+  setLs(0);
+  g.restore();
+}
+let signM=null,signX=null,signPlain=false,signShow=false,signDropT=0,signPopT=0;
+function drawSign(){
+  const w=signEl.width, h=signEl.height, g=signCtx;
+  g.clearRect(0,0,w,h);
+  if(!signM)return;
+  g.save();
+  g.scale(w/SIGN_W,h/SIGN_H);
+  const cx=SIGN_W/2;
+  const dropK=signShow?cbez(signDropT,0,0,0.58,1):1-cbez(1-signDropT,0,0,0.58,1);
+  const topY=lerp(8,44,dropK), mainY=topY+(signPlain?6:22);
+
+  // cross street behind the main blade: bounces up and tilts -4 deg at an intersection, then tucks back behind it
+  if(signX&&signPopT>0){
+    const u=1-signPopT;
+    const k=signShow?cbez(signPopT,0.3,1.6,0.5,1):1-cbez(u,0.42,0,1,1);
+    const alpha=signShow?clamp(signPopT/(0.08/0.42),0,1):clamp(1-(u-0.18/0.28)/(0.10/0.28),0,1);
+    if(alpha>0.01){
+      const crossH=28, showBottom=topY+9, yOff=(1-k)*crossH*1.25, sc=lerp(0.7,1,k), rot=k*-4*Math.PI/180;
+      g.save();
+      g.globalAlpha=alpha;
+      g.translate(cx,showBottom-crossH/2+yOff);
+      g.rotate(rot);g.scale(sc,sc);
+      g.translate(0,-crossH/2);
+      drawBlade(g,signX,true);
+      g.restore();
+    }
+  }
+
+  g.save();
+  g.translate(cx,mainY);
+  drawBlade(g,signM,false);
+  g.restore();
+  g.restore();
+}
+function updateSign(dt){
   roadAt(S.x,S.z,_ro);
-  let main,cross='';const plain=!_ro.a;
+  let main,cross=null;const plain=!_ro.a;
   if(plain)main=blade(streetName(),null);
   else if(!_ro.b)main=blade(_ro.a,_ro.ad);
   else{                                                             // at an intersection the street you're driving along gets the big blade
@@ -1198,10 +1281,15 @@ function updateSign(){
     const mainA=al(_ro.ad)>=al(_ro.bd);
     main=blade(mainA?_ro.a:_ro.b,mainA?_ro.ad:_ro.bd);cross=blade(mainA?_ro.b:_ro.a,mainA?_ro.bd:_ro.ad);
   }
-  if(main!==signM){signM=main;$('bladeM').innerHTML=main}
-  if(plain!==signPlain){signPlain=plain;$('bladeM').classList.toggle('plain',plain)}
-  if(cross&&cross!==signX){signX=cross;$('bladeX').innerHTML=cross}           // keep the old text while it slides away
-  if(!!cross!==signShow){signShow=!!cross;$('bladeX').classList.toggle('show',signShow);$('street').classList.toggle('x',signShow)}
+  if(!signM||main.key!==signM.key){signM=main;signDirty=true}
+  if(plain!==signPlain){signPlain=plain;signDirty=true}
+  if(cross&&(!signX||cross.key!==signX.key)){signX=cross;signDirty=true}    // keep the old text while it slides away
+  const show=!!cross;
+  if(show!==signShow){signShow=show;signDirty=true}
+  const dropGoal=show?1:0, popGoal=show?1:0;
+  if(signDropT!==dropGoal){signDropT=clamp(signDropT+(show?dt/0.30:-dt/0.30),0,1);signDirty=true}
+  if(signPopT!==popGoal){signPopT=clamp(signPopT+(show?dt/0.42:-dt/0.28),0,1);signDirty=true}
+  if(signDirty){signDirty=false;drawSign()}
 }
 
 // ───────────────────────── simulation
@@ -1472,37 +1560,113 @@ function look(dt){
   sky.position.copy(camera.position);stars.position.copy(camera.position);
 }
 
-const odoKey=[];let lastCash='';
+let lastCash='';
 const GEARS=['P','R','N','D','L2','L1'], GEARX={P:231,R:247,N:263,D:279,L2:295,L1:311};
-let lastGear='',lastSig=0;const lastWarn={};
-let lastHi=null;
-function hud(dt){
-  // odometer drums: the last one turns continuously; each other drum only turns while the one to its right rolls from 9 to 0
-  let v=(S.dist/1609.34*100)%1e6, pos=v%10;
-  for(let i=5;i>=0;i--){
-    if(i<5){const base=Math.floor(v/10**(5-i))%10;pos=pos>9?base+(pos-9):base}
-    const d=Math.floor(pos)%10, g=$('od'+i), key=d+':'+(pos-Math.floor(pos)).toFixed(2);
-    if(odoKey[i]!==key){odoKey[i]=key;g.children[0].textContent=d;g.children[1].textContent=(d+1)%10;g.setAttribute('transform','translate(0,'+(-(pos-Math.floor(pos))*15).toFixed(2)+')')}
-  }
-  // strip speedometer: the needle fans out from a pivot below the panel
-  // the needle's ANGLE is linear in speed (1.05 deg per mph, upright at 50), as on the real dash, so the printed scale bunches up in the middle
-  const mph=Math.min(104,Math.abs(S.v)*2.237), tx=278+(138-36)*Math.tan((mph-50)*1.05*Math.PI/180);
-  $('spdNeedle').setAttribute('x2',tx.toFixed(1));
-  $('fuelNeedle').setAttribute('transform','rotate('+lerp(-48,48,S.fuel/100).toFixed(1)+' 63 80)');
-  $('dash').classList.toggle('low',S.fuel<15);
+const WARNS=[['GEN',130],['TEMP',174],['BRAKE',342],['OIL',386]];
+function rrect(g,x,y,w,h,r){
+  g.beginPath();
+  if(g.roundRect)g.roundRect(x,y,w,h,r);
+  else{g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath()}
+}
+function drawDash(){
+  const w=dashEl.width, h=dashEl.height, g=dashCtx;
+  g.clearRect(0,0,w,h);
+  if(dashBgReady){g.imageSmoothingEnabled=false;g.drawImage(dashBg,0,0,w,h)}
+  g.save();
+  g.scale(w/540,h/120);
+  g.textBaseline='alphabetic';
+
+  // fuel needle + hub cap
+  g.save();
+  g.translate(63,80);g.rotate(lerp(-48,48,S.fuel/100)*Math.PI/180);
+  if(S.fuel<15&&Math.floor(S.time*5)%2)g.globalAlpha=0.25;
+  g.strokeStyle='#ff5a1f';g.lineWidth=2.6;g.lineCap='round';
+  g.beginPath();g.moveTo(0,2);g.lineTo(0,-33);g.stroke();
+  g.restore();
+  g.fillStyle='#2a2a2c';g.strokeStyle='#777';g.lineWidth=1;
+  g.beginPath();g.arc(63,80,4,0,Math.PI*2);g.fill();g.stroke();
+
+  // turn-signal & high-beam tell-tales
+  const sg=S.haz?(S.hazOn?2:0):S.sigOn?S.sig:0;
+  g.fillStyle=sg===1||sg===2?'#5cff6a':'#0f2a14';
+  g.beginPath();g.moveTo(128,62);g.lineTo(148,56.5);g.lineTo(148,67.5);g.closePath();g.fill();
+  g.fillStyle=sg===-1||sg===2?'#5cff6a':'#0f2a14';
+  g.beginPath();g.moveTo(428,62);g.lineTo(408,56.5);g.lineTo(408,67.5);g.closePath();g.fill();
+  g.fillStyle=S.hi&&S.mode==='play'?'#7fd6ff':'#0d222c';
+  rrect(g,270.5,48.4,15,2.6,1.2);g.fill();
+
+  // grade / coasting indicator
   const gr=Math.round((S.slope||0)*100), coast=S.mode==='play'&&!S.thr&&S.sp>3;
   const gt=(Math.abs(gr)>=2?(gr>0?'\u25B2 ':'\u25BC ')+Math.abs(gr)+'%  ':'')+(coast?'COAST':'');
-  if($('grade').textContent!==gt)$('grade').textContent=gt;
+  if(gt){g.font='700 6.5px Helvetica,Arial,sans-serif';g.fillStyle='#7dff6b';g.textAlign='left';g.fillText(gt,130,74.5)}
+
+  // strip speedometer needle: angle is linear in speed (1.05 deg per mph, upright at 50), so the printed scale bunches up in the middle
+  const mph=Math.min(104,Math.abs(S.v)*2.237), tx=278+(138-36)*Math.tan((mph-50)*1.05*Math.PI/180);
+  g.save();
+  g.beginPath();g.rect(124,10,308,66);g.clip();
+  g.strokeStyle='#ff5a1f';g.lineWidth=3;g.lineCap='round';
+  g.beginPath();g.moveTo(278,138);g.lineTo(tx,36);g.stroke();
+  g.restore();
+
+  // lit warning lamps (unlit dark housings are already on the static plate)
+  g.font='700 7.2px Helvetica,Arial,sans-serif';g.textAlign='center';
+  if('letterSpacing' in g)g.letterSpacing='0.5px';
+  for(const [k,x] of WARNS){
+    if(!S.warn[k])continue;
+    g.fillStyle='#ff3a26';g.strokeStyle='#3a2a1c';g.lineWidth=1;
+    rrect(g,x,87,40,13,1.5);g.fill();g.stroke();
+    g.fillStyle='#120806';g.fillText(k,x+20,96.3);
+  }
+  if('letterSpacing' in g)g.letterSpacing='0px';
+
+  // odometer drums: the last one turns continuously; each other drum only turns while the one to its right rolls from 9 to 0
+  let v=(S.dist/1609.34*100)%1e6, pos=v%10;
+  g.font='700 11px Helvetica,Arial,sans-serif';g.textAlign='center';
+  for(let i=5;i>=0;i--){
+    if(i<5){const base=Math.floor(v/10**(5-i))%10;pos=pos>9?base+(pos-9):base}
+    const d=Math.floor(pos)%10, frac=pos-Math.floor(pos), x=236+i*14;
+    g.save();
+    g.beginPath();g.rect(x,83.5,13,14);g.clip();
+    g.fillStyle=i<4?'#f3efdf':'#111';
+    g.fillText(d,x+6.5,94.5-frac*15);
+    g.fillText((d+1)%10,x+6.5,109.5-frac*15);
+    g.restore();
+  }
+
   // column shifter: Park when stopped, Reverse, Neutral when the tank is dry, Low on a steep climb
   const gear=S.mode!=='play'?'P':S.fuel<=0?'N':S.v<-0.3?'R':Math.abs(S.v)<0.3&&!S.thr?'P':S.slope>0.2?'L1':S.slope>0.1?'L2':'D';
-  if(gear!==lastGear){lastGear=gear;$('gearBox').setAttribute('x',GEARX[gear]);for(const g of GEARS)$('gear'+g).setAttribute('fill',g===gear?'#111':'#8d8a7c')}
+  g.fillStyle='rgba(255,90,31,0.9)';g.fillRect(GEARX[gear],104,14,11.5);
+  for(let i=0;i<GEARS.length;i++){
+    const lb=GEARS[i], cx=238+i*16;
+    g.fillStyle=lb===gear?'#111':'#8d8a7c';
+    if(lb.length===1){g.font='700 9.5px Helvetica,Arial,sans-serif';g.textAlign='center';g.fillText(lb,cx,113)}
+    else{
+      g.font='700 9.5px Helvetica,Arial,sans-serif';const w1=g.measureText(lb[0]).width;
+      g.font='700 5.5px Helvetica,Arial,sans-serif';const w2=g.measureText(lb[1]).width;
+      const sx=cx-(w1+w2)/2;g.textAlign='left';
+      g.font='700 9.5px Helvetica,Arial,sans-serif';g.fillText(lb[0],sx,113);
+      g.font='700 5.5px Helvetica,Arial,sans-serif';g.fillText(lb[1],sx+w1,114.2);
+    }
+  }
+
   // dash clock: 6:00 pm at sunset, three hours of evening per 150 s of play
-  const mins=18*60+S.time*72/60, hand=(id,deg)=>$(id).setAttribute('transform','rotate('+deg.toFixed(1)+' 486 60)');
-  hand('clkH',mins/60%12*30);hand('clkM',mins%60*6);hand('clkS',Math.floor(S.time)%60*6);
-  const hiOn=S.hi&&S.mode==='play';if(hiOn!==lastHi){lastHi=hiOn;$('hiBeam').setAttribute('fill',hiOn?'#7fd6ff':'#0d222c')}
-  const sg=S.haz?(S.hazOn?2:0):S.sigOn?S.sig:0;if(sg!==lastSig){lastSig=sg;$('sigL').setAttribute('fill',sg===1||sg===2?'#5cff6a':'#0f2a14');$('sigR').setAttribute('fill',sg===-1||sg===2?'#5cff6a':'#0f2a14')}
-  for(const k in S.warn)if(S.warn[k]!==lastWarn[k]){lastWarn[k]=S.warn[k];$('warn'+k).setAttribute('fill',S.warn[k]?'#ff3a26':'#1b1410');$('warn'+k+'t').setAttribute('fill',S.warn[k]?'#120806':'#1b1410')}
-  updateSign();
+  const mins=18*60+S.time*72/60;
+  const hand=(deg,y0,y1,col,lw,cap)=>{
+    g.save();g.translate(486,60);g.rotate(deg*Math.PI/180);
+    g.strokeStyle=col;g.lineWidth=lw;g.lineCap=cap;
+    g.beginPath();g.moveTo(0,y0-60);g.lineTo(0,y1-60);g.stroke();
+    g.restore();
+  };
+  hand(mins/60%12*30,60,42,'#f3efdf',3,'round');
+  hand(mins%60*6,60,32,'#f3efdf',2,'round');
+  hand(Math.floor(S.time)%60*6,66,30,'#ff5a1f',1,'butt');
+  g.fillStyle='#ff5a1f';g.beginPath();g.arc(486,60,3,0,Math.PI*2);g.fill();
+
+  g.restore();
+}
+function hud(dt){
+  drawDash();
+  updateSign(dt);
   const cs=money(S.cash);if(cs!==lastCash){lastCash=cs;$('cash').textContent=cs}
   let bd=1e9,bg=null;for(const g of stations){const d=Math.hypot(g.x-S.x,g.z-S.z);if(d<bd){bd=d;bg=g}}
   if(bg){const rel=Math.atan2(bg.x-S.x,bg.z-S.z)-S.h;$('arrow').style.transform='rotate('+(-rel*180/Math.PI).toFixed(0)+'deg)';$('gasdist').textContent=Math.round(bd*3.281/10)*10+' ft'}
