@@ -142,7 +142,9 @@ def short_sign(name, kind):
         s = out or s[:18]
     return s if len(s) >= 2 else ''
 
-roads, buildings, fuel, water, green, sandp, canals = [], [], [], [], [], [], []
+roads, buildings, fuel, water, green, golf, sandp, canals, courts, zones = [], [], [], [], [], [], [], [], [], []
+def ring_area(r):
+    return abs(sum(r[i][0] * r[(i + 1) % len(r)][1] - r[(i + 1) % len(r)][0] * r[i][1] for i in range(len(r)))) / 2
 for el in main:
     t = el.get('tags', {})
     if t.get('amenity') == 'fuel':
@@ -170,7 +172,9 @@ for el in main:
         else:
             w = WIDTH[k] * (0.8 if t['highway'].endswith('_link') else 1)
             ln = max(1, round((w - 1.8) / 3.4))
-        roads.append({'n': t.get('name', ''), 'w': r1(w), 'l': ln, 'r': RANK[k], 'o': o, 'p': flat(p)})
+        rd = {'n': t.get('name', ''), 'w': r1(w), 'l': ln, 'r': RANK[k], 'o': o, 'p': flat(p)}
+        if t.get('bridge') not in (None, 'no'): rd['b'] = 1
+        roads.append(rd)
     elif el['type'] == 'way' and 'building' in t:
         p = pts(el['geometry'])
         if len(p) < 4 or p[0] != p[-1]: continue
@@ -213,8 +217,33 @@ for el in main:
     elif t.get('waterway') in ('canal', 'river') and el['type'] == 'way':
         canals.append(pts(el['geometry']))
     elif t.get('natural') == 'water': water += rings_of(el)
-    elif t.get('natural') == 'beach': sandp += rings_of(el)
-    elif t.get('natural') in ('wood', 'scrub') or 'leisure' in t or 'landuse' in t: green += rings_of(el)
+    elif t.get('natural') == 'beach':
+        rs = rings_of(el); sandp += rs
+        nm = t.get('name', '').strip()
+        if nm:
+            nm = re.sub(r'\b(beach|lagoon)\b', lambda m: m.group(1).title(), nm)
+            for r in rs: zones.append({'n': nm, 'k': 'b', 'a': ring_area(r), 'p': flat(r[:-1])})
+    elif t.get('leisure') == 'golf_course':
+        rs = rings_of(el); golf += rs
+        nm = t.get('name', '').strip()
+        if nm:
+            for r in rs: zones.append({'n': nm, 'k': 'g', 'a': ring_area(r), 'p': flat(r[:-1])})
+    elif t.get('leisure') == 'pitch':
+        rs = rings_of(el); sp = t.get('sport', '')
+        if any(k in sp for k in ('tennis', 'pickleball')):
+            for r in rs: courts.append({'s': 't', 'p': flat(r[:-1])})
+        elif any(k in sp for k in ('basketball', 'volleyball')) and 'beach' not in sp:
+            for r in rs: courts.append({'s': 'b', 'p': flat(r[:-1])})
+        elif 'beach' in sp:
+            sandp += rs
+        else:
+            green += rs
+    elif t.get('natural') in ('wood', 'scrub') or 'leisure' in t or 'landuse' in t:
+        rs = rings_of(el); green += rs
+        nm = t.get('name', '').strip()
+        if nm and t.get('leisure') in ('park', 'garden'):
+            zk = 'z' if 'zoo' in nm.lower() else 'p'
+            for r in rs: zones.append({'n': nm, 'k': zk, 'a': ring_area(r), 'p': flat(r[:-1])})
 
 # ---------------- height grid
 nx, nz = int(math.ceil((gx1 - gx0) / CELL)) + 1, int(math.ceil((gz1 - gz0) / CELL)) + 1
@@ -257,9 +286,13 @@ for rd in roads:
     p = rd['p']; stamp(dry, list(zip(p[0::2], p[1::2])), rd['w'] / 2 + 6, step=4)
 wet &= ~dry
 
-cls = np.zeros((nz, nx), np.uint8)                 # 0 urban, 1 green, 2 sand
+cls = np.zeros((nz, nx), np.uint8)                 # 0 urban, 1 green, 2 sand, 3 golf fairway, 4 sports court
 for r in green: fill(cls, r, 1)
+for r in golf: fill(cls, r, 3)
 for r in sandp: fill(cls, r, 2)
+for ct in courts:
+    p = ct['p']
+    fill(cls, list(zip(p[0::2], p[1::2])) + [(p[0], p[1])], 4)
 
 # elevation
 def tile_xy(lat, lon):
@@ -284,16 +317,18 @@ dem = ndimage.gaussian_filter(np.maximum(dem, 0), 1.3)
 print('elevation max %.0f m' % dem.max())
 h = np.where(wet, SEA, 1.2 + EXAG * dem)
 
+zones.sort(key=lambda z: z['a'])
+zones = [{'n': z['n'], 'k': z['k'], 'p': z['p']} for z in zones if z['a'] > 100]
 out = {
     'attribution': 'Map data (c) OpenStreetMap contributors (ODbL). Elevation: Mapzen/AWS Terrain Tiles.',
     'bounds': [r1(x0), r1(z0), r1(x1), r1(z1)],
     'grid': {'x0': r1(gx0), 'z0': r1(gz0), 'cell': CELL, 'nx': nx, 'nz': nz,
              'h': [int(round(v * 10)) for v in h.ravel()], 'c': ''.join(str(int(v)) for v in cls.ravel())},
-    'roads': roads, 'buildings': buildings, 'fuel': fuel,
+    'roads': roads, 'buildings': buildings, 'fuel': fuel, 'courts': courts, 'zones': zones,
 }
 dst = os.path.join(ROOT, 'data', 'honolulu.json')
 with open(dst, 'w') as f: json.dump(out, f, separators=(',', ':'))
 named = sorted({r['n'] for r in roads if r['n']})
-print(f"{len(roads)} roads ({len(named)} names), {len(buildings)} buildings ({sum(1 for b in buildings if b['h'])} with height), "
-      f"{len(fuel)} gas stations, {len(water)} water polys, {len(green)} green, {len(sandp)} beach, grid {nx}x{nz}")
+print(f"{len(roads)} roads ({len(named)} names, {sum(1 for r in roads if r.get('b'))} bridges), {len(buildings)} buildings ({sum(1 for b in buildings if b['h'])} with height), "
+      f"{len(fuel)} gas stations, {len(courts)} courts, {len(zones)} named zones, grid {nx}x{nz}")
 print('wrote', dst, '%.1f MB' % (os.path.getsize(dst) / 1e6))

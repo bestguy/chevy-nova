@@ -270,6 +270,7 @@ const stations=[];                          // {x,z}
 const barriers=[], EDGE=60;                 // the car is kept EDGE metres inside the map bounds
 const blinkMat=ps1(new THREE.MeshBasicMaterial({color:0xff8a00,side:THREE.DoubleSide}));
 const HC=64, bHash=new Map(), blds=[];      // building collision polygons, spatial hash
+const zones=[];                             // named parks, beaches, golf courses, zoo: {n,k,p,x0,x1,z0,z1}
 const RC=32, rHash=new Map();               // road segments, spatial hash
 let SEG=null, SEGN=null, SEGR=null, roadNames=[], canSegs=[];
 const nameBox=[];                           // per street: [minx,maxx,minz,maxz], to decide which way its block numbers run
@@ -290,6 +291,15 @@ function inBuilding(x,z){
     if(ins)return true;
   }
   return false;
+}
+function zoneAt(x,z){
+  for(const zn of zones){
+    if(x<zn.x0||x>zn.x1||z<zn.z0||z>zn.z1)continue;
+    const p=zn.p,n=p.length/2;let ins=false;
+    for(let i=0,j=n-1;i<n;j=i++){const xi=p[i*2],zi=p[i*2+1],xj=p[j*2],zj=p[j*2+1];if((zi>z)!==(zj>z)&&x<(xj-xi)*(z-zi)/(zj-zi)+xi)ins=!ins}
+    if(ins)return zn;
+  }
+  return null;
 }
 // nearest road(s) to a point: out.m = metres outside the road edge (negative = on it), out.a / out.b = street names
 const _near=new Map();
@@ -336,7 +346,7 @@ function buildWorld(data){
 
   // ── terrain: indexed grid chunks, coloured by land use and height
   {
-    const urban=C(0x6c6874), green=C(0x2f7d46), sand=C(0xd9b877), wall=C(0x9a968c), bed=C(0x2a5a6a), hillLo=C(0x6f7a4a), hillHi=C(0x7a6848), col=new THREE.Color();
+    const urban=C(0x6c6874), green=C(0x2f7d46), fairway=C(0x469c46), courtG=C(0x767c78), sand=C(0xd9b877), wall=C(0x9a968c), bed=C(0x2a5a6a), hillLo=C(0x6f7a4a), hillHi=C(0x7a6848), col=new THREE.Color();
     const terrMat=lam({vertexColors:true});
     const wet=(i,j)=>G.h[clamp(j,0,G.nz-1)*G.nx+clamp(i,0,G.nx-1)]<0;
     const T=64;
@@ -348,9 +358,9 @@ function buildWorld(data){
         if(h<0)col.copy(bed);
         else{
           const shore=wet(gi-1,gj)||wet(gi+1,gj)||wet(gi,gj-1)||wet(gi,gj+1);
-          if(k===2)col.copy(sand);else if(shore)col.copy(wall);else if(k===1)col.copy(green);
+          if(k===2)col.copy(sand);else if(shore)col.copy(wall);else if(k===3)col.copy(fairway).multiplyScalar((gi+gj)&1?1.05:0.94);else if(k===4)col.copy(courtG);else if(k===1)col.copy(green);
           else if(dem>14)col.lerpColors(hillLo,hillHi,clamp((dem-14)/110,0,1));else col.copy(urban);
-          col.multiplyScalar(0.9+((gi*7+gj*13)%5)*0.04);
+          if(k!==3)col.multiplyScalar(0.9+((gi*7+gj*13)%5)*0.04);
         }
         cols.push(col.r,col.g,col.b);
       }
@@ -538,8 +548,25 @@ function buildWorld(data){
         pl=l;pc=c;pr=rt;
       }
     };
-    if(r.r>=1)ribbon(walkC,hw+2.4,0.05,walk);
+    if(r.r>=1)ribbon(walkC,hw+(r.b?1.1:2.4),0.05,walk);
     ribbon(roadC,hw,0.12,r.r?asphalt:lane);
+    if(r.b){                                                         // concrete bridge parapets & posts along both edges
+      const railSide=C(0xc4c0b4), railTop=C(0xdcd8ce), postC=C(0xb0aca0);
+      for(const sd of[-1,1]){
+        const roff=sd*(hw+0.92), rt=0.17;
+        for(let i=0;i<N-1;i++){
+          const a=pts[i],b=pts[i+1],[nax,naz]=nrm[i],[nbx,nbz]=nrm[i+1];
+          const ax=a[0]+nax*roff,az=a[1]+naz*roff,bx=b[0]+nbx*roff,bz=b[1]+nbz*roff;
+          const ya=H(ax,az),yb=H(bx,bz),mb=worldC.at(ax,az);
+          const al=[ax+nax*rt,ya,az+naz*rt],ar=[ax-nax*rt,ya,az-naz*rt],bl=[bx+nbx*rt,yb,bz+nbz*rt],br=[bx-nbx*rt,yb,bz-nbz*rt];
+          const al1=[al[0],ya+1.15,al[2]],ar1=[ar[0],ya+1.15,ar[2]],bl1=[bl[0],yb+1.15,bl[2]],br1=[br[0],yb+1.15,br[2]];
+          mb.quad(al,bl,bl1,al1,railSide);mb.quad(br,ar,ar1,br1,railSide);mb.quad(al1,bl1,br1,ar1,railTop);
+          if(i%2===0)mb.box(ax-0.24,ya,az-0.24,ax+0.24,ya+1.35,az+0.24,postC,railTop);
+        }
+        const e=pts[N-1],[nx,nz]=nrm[N-1],ex=e[0]+nx*roff,ez=e[1]+nz*roff,ey=H(ex,ez);
+        worldC.at(ex,ez).box(ex-0.24,ey,ez-0.24,ex+0.24,ey+1.35,ez+0.24,postC,railTop);
+      }
+    }
     for(const e of [pts[0],pts[N-1]]){                               // round caps fill the gaps where ways meet
       const mb=roadC.at(e[0],e[1]), c=[e[0],H(e[0],e[1])+0.12,e[1]];let pv=null;
       for(let k=0;k<=8;k++){const a=k/8*6.283,v=[e[0]+Math.cos(a)*hw,0,e[1]+Math.sin(a)*hw];v[1]=H(v[0],v[2])+0.12;if(pv)mb.tri(c,pv,v,r.r?asphalt:lane);pv=v}
@@ -580,6 +607,56 @@ function buildWorld(data){
     let l=rHash.get(k);if(!l)rHash.set(k,l=[]);l.push(s);
     if(SEGR[s]>=1)canSegs.push(s);
     const n=SEGN[s];if(n>=0){const b=nameBox[n]||(nameBox[n]=[1e9,-1e9,1e9,-1e9]);b[0]=Math.min(b[0],SEG[s*5]);b[1]=Math.max(b[1],SEG[s*5]);b[2]=Math.min(b[2],SEG[s*5+1]);b[3]=Math.max(b[3],SEG[s*5+1])}
+  }
+
+  // ── sports courts (draped crisp polygons with white court lines + low nets on tennis courts)
+  if(data.courts){
+    const tennisCols=[0x2c7c66,0x2f688e].map(C), bballCols=[0xb05a3c,0x4c647c].map(C), netC=C(0x283034), cLine=C(0xedf2f0);
+    const lineQuad=(mb,ax,az,bx,bz,sw,yOff)=>{
+      const dx=bx-ax,dz=bz-az,l=Math.hypot(dx,dz)||1,nx=-dz/l*sw,nz=dx/l*sw,ya=H(ax,az)+yOff,yb=H(bx,bz)+yOff;
+      mb.quad([ax+nx,ya,az+nz],[ax-nx,ya,az-nz],[bx-nx,yb,bz-nz],[bx+nx,yb,bz+nz],cLine);
+    };
+    for(const ct of data.courts){
+      const p=ct.p, n=p.length/2; if(n<3)continue;
+      const contour=[]; let cx=0,cz=0;
+      for(let i=0;i<n;i++){contour.push(new THREE.Vector2(p[i*2],p[i*2+1]));cx+=p[i*2];cz+=p[i*2+1]}
+      cx/=n;cz/=n;
+      const col=pick(ct.s==='t'?tennisCols:bballCols), rmb=roadC.at(cx,cz), dmb=dashC.at(cx,cz);
+      for(const f of THREE.ShapeUtils.triangulateShape(contour,[])){
+        const a=[p[f[0]*2],H(p[f[0]*2],p[f[0]*2+1])+0.09,p[f[0]*2+1]];
+        const b=[p[f[1]*2],H(p[f[1]*2],p[f[1]*2+1])+0.09,p[f[1]*2+1]];
+        const c=[p[f[2]*2],H(p[f[2]*2],p[f[2]*2+1])+0.09,p[f[2]*2+1]];
+        rmb.tri(a,b,c,col);
+      }
+      // inset perimeter boundary lines
+      for(let i=0,j=n-1;i<n;j=i++){
+        const ax=lerp(p[j*2],cx,0.12),az=lerp(p[j*2+1],cz,0.12),bx=lerp(p[i*2],cx,0.12),bz=lerp(p[i*2+1],cz,0.12);
+        lineQuad(dmb,ax,az,bx,bz,0.09,0.14);
+      }
+      // center line (+ low tennis net on rectangular tennis courts)
+      if(n===4){
+        const d0=Math.hypot(p[2]-p[0],p[3]-p[1]), d1=Math.hypot(p[4]-p[2],p[5]-p[3]);
+        const o=d0>=d1?0:1, pt=k=>[p[((o+k)%4)*2],p[((o+k)%4)*2+1]];
+        const v0=pt(0),v1=pt(1),v2=pt(2),v3=pt(3);
+        const mAx=(v0[0]+v1[0])/2,mAz=(v0[1]+v1[1])/2, mBx=(v2[0]+v3[0])/2,mBz=(v2[1]+v3[1])/2;
+        const ax=lerp(mAx,mBx,0.12),az=lerp(mAz,mBz,0.12),bx=lerp(mBx,mAx,0.12),bz=lerp(mBz,mAz,0.12);
+        lineQuad(dmb,ax,az,bx,bz,0.09,0.14);
+        if(ct.s==='t'){
+          const wmb=worldC.at(cx,cz), ya=H(ax,az)+0.09, yb=H(bx,bz)+0.09;
+          wmb.quad([ax,ya,az],[bx,yb,bz],[bx,yb+0.88,bz],[ax,ya+0.88,az],netC);
+          wmb.quad([ax,ya+0.88,az],[bx,yb+0.88,bz],[bx,yb+0.98,bz],[ax,ya+0.98,az],cLine);
+        }
+      }
+    }
+  }
+
+  // ── named parks, beaches, golf courses & zoo for off-road signposts
+  if(data.zones){
+    for(const z of data.zones){
+      const p=z.p, n=p.length/2; let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;
+      for(let i=0;i<n;i++){x0=Math.min(x0,p[i*2]);x1=Math.max(x1,p[i*2]);z0=Math.min(z0,p[i*2+1]);z1=Math.max(z1,p[i*2+1])}
+      zones.push({n:z.n,k:z.k,p,x0,x1,z0,z1});
+    }
   }
 
   // ── street furniture
@@ -635,12 +712,12 @@ function buildWorld(data){
       const [x,z]=rd.pts[i],[nx,nz]=rd.nrm[i];side=-side;
       const lx=x+nx*side*(rd.hw+1.4),lz=z+nz*side*(rd.hw+1.4);
       if(free(lx,lz,0.5))lamp(lx,lz,x+nx*side*rd.hw*0.4,z+nz*side*rd.hw*0.4);
-      if(rd.rank>=3){const px=x-nx*side*(rd.hw+3.5),pz=z-nz*side*(rd.hw+3.5);if(free(px,pz,1.5))palm(px,pz,rr(9,15))}
+      if(rd.rank>=3){const px=x-nx*side*(rd.hw+3.5),pz=z-nz*side*(rd.hw+3.5);if(free(px,pz,1.5)&&cls(px,pz)!==4)palm(px,pz,rr(9,15))}
     }
   }
-  for(let k=0,made=0;k<60000&&made<2600;k++){                           // parks and beaches get palms
+  for(let k=0,made=0;k<60000&&made<2600;k++){                           // parks, beaches & sparse golf fairways get palms (never sports courts)
     const x=rr(B.x0,B.x1),z=rr(B.z0,B.z1),c=cls(x,z);
-    if((c===1&&R()<0.5||c===2&&R()<0.25)&&free(x,z,2)){palm(x,z,rr(8,16));made++}
+    if((c===1&&R()<0.5||c===2&&R()<0.25||c===3&&R()<0.06)&&free(x,z,2)){palm(x,z,rr(8,16));made++}
   }
 
   // ── road-construction barricades wherever a street crosses the edge of the drivable area
@@ -1394,8 +1471,10 @@ function streetName(){
   roadAt(S.x,S.z,_ro);
   if(_ro.a)return _ro.b?_ro.a+' & '+_ro.b:_ro.a;
   if(_ro.m<1)return 'Some Back Alley';
+  const z=zoneAt(S.x,S.z);
+  if(z)return z.n;
   const c=cls(S.x,S.z);
-  return c===2?'The Beach':c===1?'Somebody\u2019s Lawn':(S.y-1.2)/1.4>40?'Diamond Head':'Off Road';
+  return c===2?'The Beach':c===3?'Ala Wai Golf Course':c===4?'The Courts':c===1?'Somebody\u2019s Lawn':(S.y-1.2)/1.4>40?'Diamond Head':'Off Road';
 }
 
 // Honolulu-style street blades: one blade for the street you're on, a second (smaller, crossed) one popping up from behind at intersections.
@@ -1557,8 +1636,8 @@ function step(dt){
   const turn=S.steer*clamp(S.v/7,-1,1)*2.0*(1-0.5*Math.min(1,Math.abs(S.v)/VMAX));
   // tyres: steering asks for a sideways force (turn rate x speed). Ask for more than the tyres have and they let go:
   // the car keeps travelling the way it was going while the nose comes round, and past a point the tail overtakes it.
-  // grip by surface: tarmac 19, bare ground 15, sand 11, grass 9 (parks and lawns are where it really lets go)
-  const surf=offroad?cls(S.x,S.z):0, GRIP=(!offroad?19:surf===1?9:surf===2?11:15)*(hb?0.45:1), aLat=Math.abs(turn*S.v), sp0=Math.hypot(S.vx,S.vz), over=aLat/GRIP-1;
+  // grip by surface: tarmac 19, sports court 17, bare ground 15, sand 11, grass/fairway 9 (parks & fairways are where it really lets go)
+  const surf=offroad?cls(S.x,S.z):0, GRIP=(!offroad?19:surf===1||surf===3?9:surf===2?11:surf===4?17:15)*(hb?0.45:1), aLat=Math.abs(turn*S.v), sp0=Math.hypot(S.vx,S.vz), over=aLat/GRIP-1;
   const sd=sp0>3?(fx*S.vz-fz*S.vx)/sp0:0, slip=Math.abs(sd);                // slip: 0 = pointing where it's going, 1 = fully sideways (sd is signed: which way the nose is out)
   const counter=S.v>0&&slip>0.08&&sd*turn<0;                                 // steering into the slide
   // a little too fast only gets a part slide (a drift you can hold on the throttle); a lot too fast lets go completely.
@@ -1605,6 +1684,18 @@ function step(dt){
   S.y=lerp(S.y,H(S.x,S.z)+(offroad?0.02:0.13),1-Math.exp(-25*dt));
 
   if(S.mode==='play'){
+    // off-road named park / beach / golf / zoo toasts
+    if(offroad&&sp>3){
+      const zn=zoneAt(S.x,S.z);
+      if(zn&&!(S.time-S.said['z_'+zn.k]<28)){
+        S.said['z_'+zn.k]=S.time;
+        if(zn.k==='g')toast(pick(['Playing through on Ala Wai.','Fore! Coming through in a Nova.','That\u2019s a two-stroke penalty.']));
+        else if(zn.k==='z')toast(pick(['Don\u2019t feed the Nova.','The giraffes are staring.','Honolulu Zoo. Wrong kind of safari.']));
+        else if(zn.k==='b')toast(pick(['Sand in the carburettor.','Beachfront parking.','No lifeguard on duty for a \u201975 Nova.']));
+        else if(zn.n.includes('Don Ho'))toast('Tiny bubbles in the radiator.');
+        else toast(pick(['Not a designated parking spot.','Shortcuts through the park. Classic.','Watch the picnic tables.']));
+      }
+    }
   // gas stations: pull in (or just roll through) and the can money goes straight into the tank.
     // This runs on an empty tank too, so you can coast in on fumes and be saved.
     let at=null;for(const g of stations)if(Math.abs(S.x-g.x)<17&&Math.abs(S.z-g.z)<17){at=g;break}
