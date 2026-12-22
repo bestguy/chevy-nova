@@ -663,6 +663,13 @@ new GLTFLoader().load('sedan75_lowpoly.glb',gltf=>{
 const headlight=new THREE.SpotLight(0xfff0c8,0,90,0.55,0.6,1);
 headlight.position.set(0,1.1,1.6);headlight.target.position.set(0,-0.5,22);car.add(headlight,headlight.target);
 // reversing lamps throw a shorter, wider, weaker pool of white light behind the car
+// the red rear lamps and amber front indicators each throw a small pool of their own colour on the road, one per corner
+const tailLight={},sigLight={};
+for(const sd of[1,-1]){
+  const r=tailLight[sd]=new THREE.SpotLight(0xff2a14,0,20,1.05,0.8,1);r.position.set(sd*0.6,0.75,-1.75);r.target.position.set(sd*1.3,-0.75,-3.6);
+  const a=sigLight[sd]=new THREE.SpotLight(0xff9418,0,14,1.0,0.8,1);a.position.set(sd*0.75,0.6,1.8);a.target.position.set(sd*2.8,-0.6,5.5);
+  car.add(r,r.target,a,a.target);
+}
 const revLight=new THREE.SpotLight(0xf4f6ff,0,28,0.85,0.7,1);
 revLight.position.set(0,0.85,-1.7);revLight.target.position.set(0,-0.6,-9);car.add(revLight,revLight.target);
 
@@ -1438,8 +1445,8 @@ function look(dt){
     const run=S.fuel>0||S.mode==='title'?0.16:0, braking=S.mode==='play'&&(keys.ArrowDown||keys.KeyS||pad.brk>0.1)&&S.v>-0.3, rev=S.mode==='play'&&S.fuel>0&&S.v<-0.3;
     for(const sd of[1,-1]){
       const flashing=S.haz||S.sig===sd, on=S.haz?S.hazOn:S.sig===sd&&S.sigOn;
-      const t=flashing?(on?1:run*0.3):braking?1:run;LAMP.tail[sd].emissive.setRGB(t,t*0.06,t*0.03);   // red does it all at the back: tail, brake, and the flashing side's turn signal
-      const f=on?1:flashing?0:run*0.9;LAMP.front[sd].emissive.setRGB(f,f*0.5,f*0.04);       // parking light when idle, full flash when signalling
+      const t=flashing?(on?1:run*0.3):braking?1:run;LAMP.tail[sd].emissive.setRGB(t,t*0.06,t*0.03);tailLight[sd].intensity=t*lerp(14,80,n);   // red does it all at the back: tail, brake, and the flashing side's turn signal
+      const f=on?1:flashing?0:run*0.9;LAMP.front[sd].emissive.setRGB(f,f*0.5,f*0.04);sigLight[sd].intensity=f*lerp(10,45,n);       // parking light when idle, full flash when signalling
     }
     LAMP.rev.emissive.setScalar(rev?1:0);revLight.intensity=rev?lerp(5,26,n):0;
     const sm=S.haz?(S.hazOn?1:0):run*1.3;LAMP.side.emissive.setRGB(sm,sm*0.06,sm*0.03);          // rear wing markers join in with the hazards
