@@ -425,14 +425,32 @@ function buildWorld(data){
   const ro={};
   const free=(x,z,margin)=>H(x,z)>0.6&&!inBuilding(x,z)&&roadAt(x,z,ro).m>margin;
   function palm(x,z,h){
-    const mb=worldC.at(x,z), y=H(x,z)-0.3, la=R()*6.283, lean=rr(0.5,2.5), tc=C(0x7a5636);
-    let tx=x,tz=z;
-    for(let s=0;s<4;s++){
-      const f=((s+1)/4)**2*lean, w=0.38-s*0.05, y0=y+s*h/4;
-      tx=x+Math.cos(la)*f;tz=z+Math.sin(la)*f;
-      mb.box(tx-w,y0,tz-w,tx+w,y0+h/4,tz+w,tc);
+    const mb=worldC.at(x,z), y=H(x,z)-0.3, la=R()*6.283, ldx=Math.cos(la), ldz=Math.sin(la), lean=rr(0.6,2.8);
+    const tc=C(0x84674a).offsetHSL(rr(-.02,.02),rr(-.05,.05),rr(-.06,.06));
+    const NS=6, SIDES=6, rot0=R()*6.283, ux=-ldz, uz=ldx;
+    const ring=(cx,cy,cz,slope,rad)=>{
+      const il=1/Math.hypot(1,slope), vx=ldx*il, vy=-slope*il, vz=ldz*il, pts=[];
+      for(let k=0;k<SIDES;k++){
+        const a=rot0+k/SIDES*6.283, ca=Math.cos(a)*rad, sa=Math.sin(a)*rad;
+        pts.push([cx+ux*ca+vx*sa,cy+vy*sa,cz+uz*ca+vz*sa]);
+      }
+      return pts;
+    };
+    const rings=[], th=h-0.45;
+    for(let s=0;s<=NS;s++){
+      const t=s/NS, f=t*t*lean, rad=lerp(0.36,0.18,t)+(s===0?0.12:0);
+      rings.push(ring(x+ldx*f,y+t*th,z+ldz*f,2*t*lean/th,rad));
     }
-    const n=7, ty=y+h, top=[tx,ty,tz], L=rr(5.5,7.5);
+    for(let s=0;s<NS;s++){
+      const r0=rings[s], r1=rings[s+1];
+      const sc=tc.clone().multiplyScalar((s&1?0.87:1.0)*lerp(0.84,1.06,s/(NS-1)));     // alternating bark rings, darker near the root
+      for(let k=0;k<SIDES;k++){const k1=(k+1)%SIDES;mb.quad(r0[k],r0[k1],r1[k1],r1[k],sc)}
+    }
+    const tx=x+ldx*lean, tz=z+ldz*lean, ty=y+h, top=[tx,ty,tz], L=rr(5.5,7.5);
+    // compact hexagonal crown husk where the fronds emerge
+    const hc=C(0x4e3922), hc2=C(0x3f2d1a), rBase=rings[NS], rMid=ring(tx,ty-0.12,tz,2*lean/th,0.38), apex=[tx,ty+0.25,tz];
+    for(let k=0;k<SIDES;k++){const k1=(k+1)%SIDES;mb.quad(rBase[k],rBase[k1],rMid[k1],rMid[k],hc);mb.tri(rMid[k],rMid[k1],apex,hc2)}
+    const n=7;
     for(let k=0;k<n;k++){
       const a=k/n*6.283+rr(-.2,.2), dx=Math.cos(a), dz=Math.sin(a), px=-dz, pz=dx;
       const gc=C(0x2f9a4a).offsetHSL(rr(-.03,.03),0,rr(-.06,.06));
@@ -440,7 +458,6 @@ function buildWorld(data){
       const mL=[m[0]+px*1.1,m[1],m[2]+pz*1.1], mR=[m[0]-px*1.1,m[1],m[2]-pz*1.1];
       mb.tri(top,mL,mR,gc);mb.tri(mL,t,mR,gc.clone().multiplyScalar(.8));
     }
-    mb.box(tx-.5,ty-.6,tz-.5,tx+.5,ty+.3,tz+.5,C(0x4a3520));
   }
   const white=C(0xffffff), guv=[[0,0],[1,0],[1,1],[0,1]];
   function lamp(x,z,cx,cz){
