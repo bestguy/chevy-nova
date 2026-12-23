@@ -772,7 +772,7 @@ function roadPoint(nearX,nearZ,rMin,rMax,where){             // where: 'lane', '
 // recyclables scattered on the streets around the car: every empty bottle is a nickel (HI-5 deposit), and nickels buy gas
 const TANK_GAL=16, GAS_PRICE=0.57, PCT_COST=TANK_GAL/100*GAS_PRICE;        // 1975 prices, to match the car
 const LOOT=[{name:'empty bottle',cents:5,p:0.5},{name:'six-pack of empties',cents:30,p:0.3},{name:'trash can full of empties',cents:150,p:0.2}];
-const cans=[];
+const cans=[], spillPool=[];
 {
   const mat=(c,e,o)=>ps1(new THREE.MeshLambertMaterial(Object.assign({color:c,emissive:e,flatShading:true},o)));
   const glass=mat(0x1f9a48,0x0c5a24), label=mat(0xf4f4ec,0x77776f), band=mat(0x141414,0x000000), star=mat(0xd81e1e,0x6a0808), cap=mat(0x2fae52,0x12602a), card=mat(0x2a7d3c,0x10401c), steel=mat(0x9aa3ad,0x4a5058,{side:THREE.DoubleSide}), rib=mat(0x6f7780,0x353a40), dark=mat(0x0c0f10,0x000000);
@@ -802,7 +802,63 @@ const cans=[];
     kinds[2].add(new THREE.Mesh(drum,steel),new THREE.Mesh(ribs,rib),new THREE.Mesh(fill,dark));add(kinds[2],heap);
     g.add(...kinds);g.userData.kinds=kinds;g.scale.setScalar(1.5);g.visible=false;scene.add(g);cans.push(g);
   }
+  // pool of flying green bottles that erupt from the Nova on a crash (non-recoverable)
+  for(let n=0;n<36;n++){
+    const g=new THREE.Group();add(g,one);g.visible=false;scene.add(g);
+    spillPool.push({m:g,life:0,age:1,x:0,y:0,z:0,vx:0,vy:0,vz:0,rx:0,ry:0,rz:0,vrx:0,vry:0,vrz:0,bounced:0});
+  }
 }
+let spillI=0, cashFlashT=0, clinkT=0;
+function spillBottles(impact,speed){
+  if(S.mode!=='play'||S.spillCd>0)return 0;
+  const have=Math.floor(S.cash/0.05+1e-6);
+  const force=impact*0.75+speed*0.25;
+  if(have<=0||force<4.5)return 0;
+  const want=Math.max(1,Math.round((force-3.5)*0.55));
+  const lost=Math.min(have,want);
+  S.cash=Math.max(0,Math.round((S.cash-lost*0.05)*100)/100);
+  S.spillCd=0.45;cashFlashT=0.55;
+  const nVis=Math.min(lost,24), a0=Math.random()*6.283;
+  const spdOut=clamp(5.5+force*0.34,6,16), upBase=clamp(7.5+force*0.22,8,14.5);
+  for(let k=0;k<nVis;k++){
+    const b=spillPool[spillI];spillI=(spillI+1)%spillPool.length;
+    const a=a0+k/nVis*6.283+rr(-0.22,0.22), sp=spdOut*rr(0.75,1.25);
+    b.x=S.x+rr(-0.5,0.5);b.y=S.y+1.45+rr(0,0.35);b.z=S.z+rr(-0.5,0.5);
+    b.vx=Math.cos(a)*sp+S.vx*0.3;b.vz=Math.sin(a)*sp+S.vz*0.3;b.vy=upBase*rr(0.8,1.25);
+    b.rx=rr(0,6.28);b.ry=rr(0,6.28);b.rz=rr(0,6.28);
+    b.vrx=rr(-15,15);b.vry=rr(-10,10);b.vrz=rr(-15,15);
+    b.age=0;b.life=rr(1.8,2.45);b.bounced=0;
+    b.m.position.set(b.x,b.y,b.z);b.m.scale.setScalar(1.35);b.m.visible=true;
+  }
+  clink(Math.min(lost,8));
+  return lost;
+}
+function updateSpill(dt){
+  if(S.spillCd>0)S.spillCd=Math.max(0,S.spillCd-dt);
+  if(cashFlashT>0)cashFlashT=Math.max(0,cashFlashT-dt);
+  for(const b of spillPool){
+    if(b.age>=b.life){if(b.m.visible)b.m.visible=false;continue}
+    b.age+=dt;b.vy-=24*dt;
+    b.x+=b.vx*dt;b.y+=b.vy*dt;b.z+=b.vz*dt;
+    const gnd=H(b.x,b.z)+0.35;
+    if(b.y<gnd){
+      b.y=gnd;
+      if(b.vy<-2.2){
+        b.vy=-b.vy*0.46;b.vx*=0.68;b.vz*=0.68;b.vrx*=0.7;b.vrz*=0.7;
+        if(!b.bounced){b.bounced=1;clinkOne()}
+      }else{b.vy=0;b.vx*=0.85;b.vz*=0.85}
+    }
+    b.rx+=b.vrx*dt;b.ry+=b.vry*dt;b.rz+=b.vrz*dt;
+    b.m.position.set(b.x,b.y,b.z);b.m.rotation.set(b.rx,b.ry,b.rz);
+    const rem=b.life-b.age;
+    if(rem<=0){b.m.visible=false}
+    else{
+      b.m.visible=rem>0.65||Math.floor(b.age*24)%2===0;
+      b.m.scale.setScalar(1.35*(rem<0.25?rem/0.25:1));
+    }
+  }
+}
+function clearSpill(){for(const b of spillPool){b.age=b.life=0;b.m.visible=false}cashFlashT=0}
 function placeCan(c,rMin){
   let r=Math.random(),k=0;while(k<LOOT.length-1&&r>LOOT[k].p){r-=LOOT[k].p;k++}
   const p=roadPoint(S.x,S.z,rMin,480,k===2?'side':undefined);                 // trash cans always stand at the side of the road
@@ -967,6 +1023,22 @@ function blip(f1,f2){
   if(!actx)return;const t=actx.currentTime,o=actx.createOscillator(),g=actx.createGain();o.type='square';
   o.frequency.setValueAtTime(f1,t);o.frequency.setValueAtTime(f2,t+0.08);g.gain.setValueAtTime(0.12,t);g.gain.linearRampToValueAtTime(0,t+0.2);
   o.connect(g);g.connect(sfx);o.start(t);o.stop(t+0.21);
+}
+function clink(n=4){                                // scattered glass-bottle chimes when empties fly out on impact
+  if(!actx)return;const t0=actx.currentTime;
+  for(let i=0;i<n;i++){
+    const t=t0+i*0.035+Math.random()*0.025, o=actx.createOscillator(), g=actx.createGain();
+    o.type='triangle';o.frequency.setValueAtTime(1900+Math.random()*2200,t);
+    g.gain.setValueAtTime(0.075,t);g.gain.exponentialRampToValueAtTime(0.001,t+0.11);
+    o.connect(g);g.connect(sfx);o.start(t);o.stop(t+0.12);
+  }
+}
+function clinkOne(){
+  if(!actx||S.time-clinkT<0.045)return;clinkT=S.time;
+  const t=actx.currentTime, o=actx.createOscillator(), g=actx.createGain();
+  o.type='sine';o.frequency.setValueAtTime(2200+Math.random()*1800,t);
+  g.gain.setValueAtTime(0.045,t);g.gain.exponentialRampToValueAtTime(0.001,t+0.08);
+  o.connect(g);g.connect(sfx);o.start(t);o.stop(t+0.09);
 }
 
 // ───────────────────────── traffic
@@ -1288,13 +1360,19 @@ function stepTraffic(dt){
     if(d<rad&&d>1e-3){
       nx/=d;nz/=d;const pen=rad-d;
       S.x+=nx*pen*0.65;S.z+=nz*pen*0.65;c.x-=nx*pen*0.35;c.z-=nz*pen*0.35;
-      const closing=-((S.vx-fx*c.v)*nx+(S.vz-fz*c.v)*nz);
+      const pSp=Math.hypot(S.vx,S.vz), closing=-((S.vx-fx*c.v)*nx+(S.vz-fz*c.v)*nz);
       if(closing>0){
-        S.vx+=nx*closing*0.6;S.vz+=nz*closing*0.6;                  // lose most of the closing speed, with only a slight bounceS.v=S.vx*Math.sin(S.h)+S.vz*Math.cos(S.h);
+        S.vx+=nx*closing*0.6;S.vz+=nz*closing*0.6;                  // lose most of the closing speed, with only a slight bounce
+        S.v=S.vx*Math.sin(S.h)+S.vz*Math.cos(S.h);
         c.v*=0.3;
         if(closing>2.5&&c.hitT<=0){
           c.hitT=0.7;c.stun=0.6+Math.random()*0.9;S.shake=Math.min(0.7,closing*0.05);bang(Math.min(0.5,0.15+closing*0.02),0.2);honk(0);
-          if(S.mode==='play'&&closing>6){S.fuel=Math.max(0,S.fuel-1.5);toast(pick(['Aloha means sorry, too.','Trading paint.','No insurance. No problem.','They started it.','That one was the blinker\u2019s fault.']),1.6)}
+          const lost=spillBottles(closing,pSp);
+          if(S.mode==='play'){
+            if(closing>6)S.fuel=Math.max(0,S.fuel-1.5);
+            if(lost)toast('-'+lost+(lost===1?' bottle':' bottles')+' (-'+money(lost*0.05)+')  '+pick(['Empties everywhere.','There goes the deposit.','Back seat yard sale.','Trading glass.']),2.0);
+            else if(closing>6)toast(pick(['Aloha means sorry, too.','Trading paint.','No insurance. No problem.','They started it.','That one was the blinker\u2019s fault.']),1.6);
+          }
         }
       }
     }
@@ -1312,7 +1390,7 @@ function stepTraffic(dt){
 }
 
 // ───────────────────────── game state
-const S={mode:'load',x:0,y:0,z:0,h:0,v:0,vx:0,vz:0,steer:0,fuel:0,dist:0,tod:0,time:0,backfire:5,shake:0,spin:0,overT:0,skid:0,yawV:0,sig:0,sigDir:0,sigHold:0,sigStuck:0,sigT:0,sigOn:false,heat:0.35,bulb:0,genT:0,brakeT:0,oilT:0,warn:{GEN:false,TEMP:false,BRAKE:false,OIL:false},cash:0,cansFound:0,pump:null,roll:0,pitch:0,tiltX:0,tiltZ:0,sp:0,thr:0,offroad:false,said:{}};
+const S={mode:'load',x:0,y:0,z:0,h:0,v:0,vx:0,vz:0,steer:0,fuel:0,dist:0,tod:0,time:0,backfire:5,shake:0,spin:0,overT:0,skid:0,yawV:0,sig:0,sigDir:0,sigHold:0,sigStuck:0,sigT:0,sigOn:false,heat:0.35,bulb:0,genT:0,brakeT:0,oilT:0,warn:{GEN:false,TEMP:false,BRAKE:false,OIL:false},cash:0,cansFound:0,spillCd:0,pump:null,roll:0,pitch:0,tiltX:0,tiltZ:0,sp:0,thr:0,offroad:false,said:{}};
 const camPos=new THREE.Vector3(), camLook=new THREE.Vector3();
 const start0={x:0,z:0,h:0}, _ro={};
 function findStart(){
@@ -1325,12 +1403,12 @@ function findStart(){
   }
 }
 function reset(){
-  Object.assign(S,{x:start0.x,z:start0.z,h:start0.h,v:0,vx:0,vz:0,steer:0,fuel:50,dist:0,tod:0,time:0,backfire:4,shake:0,overT:0,tiltX:0,tiltZ:0,skid:0,yawV:0,hi:false,horn:false,hornT:0,hiAge:0,heat:0.35,bulb:0,genT:0,brakeT:0,oilT:0,sig:0,sigDir:0,sigHold:0,sigStuck:0,sigT:0,sigOn:false,cash:0.35,cansFound:0,pump:null,said:{}});
+  Object.assign(S,{x:start0.x,z:start0.z,h:start0.h,v:0,vx:0,vz:0,steer:0,fuel:50,dist:0,tod:0,time:0,backfire:4,shake:0,overT:0,tiltX:0,tiltZ:0,skid:0,yawV:0,hi:false,horn:false,hornT:0,hiAge:0,heat:0.35,bulb:0,genT:0,brakeT:0,oilT:0,sig:0,sigDir:0,sigHold:0,sigStuck:0,sigT:0,sigOn:false,cash:0.35,cansFound:0,spillCd:0,pump:null,said:{}});
   S.y=H(S.x,S.z);
   camPos.set(S.x-Math.sin(S.h)*10+4,S.y+5,S.z-Math.cos(S.h)*10);camLook.set(S.x,S.y+1.6,S.z);
   for(const c of cans)placeCan(c,60);
   for(const c of gasCans)placeGas(c,60);
-  resetTraffic();clearSkids();
+  resetTraffic();clearSkids();clearSpill();
 }
 const keys={};
 addEventListener('keydown',e=>{
@@ -1589,7 +1667,16 @@ function step(dt){
     if(ins||bd<r){
       let dx=S.x-qx,dz=S.z-qz;const d=Math.hypot(dx,dz)||1;dx/=d;dz/=d;if(ins){dx=-dx;dz=-dz}
       S.x=qx+dx*r;S.z=qz+dz*r;
-      if(sp>7){S.shake=0.5;bang(0.35,0.18);if(S.mode==='play'){S.fuel=Math.max(0,S.fuel-1.5);toast(pick(['That\u2019ll buff out.','Dented the tank. Again.','Insurance? In this economy?']),1.6)}}
+      const impact=Math.max(-(S.vx*dx+S.vz*dz),sp*0.35);
+      const lost=spillBottles(impact,sp);
+      if(sp>7||lost){
+        S.shake=Math.max(S.shake,Math.min(0.65,0.2+impact*0.03));bang(Math.min(0.5,0.18+impact*0.02),0.18);
+        if(S.mode==='play'){
+          if(sp>7)S.fuel=Math.max(0,S.fuel-1.5);
+          if(lost)toast('-'+lost+(lost===1?' bottle':' bottles')+' (-'+money(lost*0.05)+')  '+pick(['Glass everywhere.','There goes the gas money.','Back seat yard sale.','That\u2019s not refundable.']),2.0);
+          else toast(pick(['That\u2019ll buff out.','Dented the tank. Again.','Insurance? In this economy?']),1.6);
+        }
+      }
       S.v*=0.35;S.vx*=0.3;S.vz*=0.3;
     }
   }
@@ -1736,6 +1823,7 @@ function step(dt){
     }
   }
   updatePuffs(dt);
+  updateSpill(dt);
 
   // engine sound
   if(actx){
@@ -1907,6 +1995,7 @@ function hud(dt){
   drawDash();
   updateSign(dt);
   const cs=money(S.cash);if(cs!==lastCash){lastCash=cs;$('cash').textContent=cs}
+  $('cash').classList.toggle('loss',cashFlashT>0);
   let bd=1e9,bg=null;for(const g of stations){const d=Math.hypot(g.x-S.x,g.z-S.z);if(d<bd){bd=d;bg=g}}
   if(bg){const rel=Math.atan2(bg.x-S.x,bg.z-S.z)-S.h;$('arrow').style.transform='rotate('+(-rel*180/Math.PI).toFixed(0)+'deg)';$('gasdist').textContent=Math.round(bd*3.281/10)*10+' ft'}
   if(toastT>0){toastT-=dt;if(toastT<=0)$('toast').classList.remove('show')}

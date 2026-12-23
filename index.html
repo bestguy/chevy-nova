@@ -12,7 +12,8 @@
   #street{position:absolute;left:50%;top:0;transform:translateX(-50%);width:min(96vw,800px);aspect-ratio:800/140;height:auto;display:block;pointer-events:none;image-rendering:pixelated}
   #hud{position:fixed;top:0;left:0;right:0;display:flex;justify-content:flex-end;align-items:flex-start;padding:14px 18px;pointer-events:none;text-shadow:2px 2px 0 #000}
   .panel{background:rgba(10,8,30,.72);border:3px solid #ffd23f;border-radius:6px;padding:4px 12px 6px}
-  #cash{font-size:24px;text-align:center;color:#7dff6b;margin-top:2px}
+  #cash{font-size:24px;text-align:center;color:#7dff6b;margin-top:2px;transition:color .15s}
+  #cash.loss{color:#ff4a3a}
   #gasdir{font-size:13px;text-align:center;margin-top:2px;color:#9ff;white-space:nowrap}
   #arrow{display:inline-block;color:#ffd23f}
   @keyframes blink{50%{opacity:.25}}
