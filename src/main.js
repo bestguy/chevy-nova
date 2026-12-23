@@ -174,7 +174,7 @@ const oceanMat=new THREE.MeshLambertMaterial({color:0x1b6f8f,flatShading:true});
 const hillMat=new THREE.MeshLambertMaterial({color:0x5a6a48,flatShading:true,fog:false,side:THREE.DoubleSide});
 
 // ───────────────────────── world: real Honolulu, baked by tools/build_map.py from OpenStreetMap + elevation tiles
-let G=null, B=null;                         // height grid, map bounds
+let G=null, B=null, mapTheta=0, startHint=[-250,150];     // height grid, map bounds, rotation (rad), Waikiki start hint
 const stations=[];                          // {x,z}
 const barriers=[], EDGE=60;                 // the car is kept EDGE metres inside the map bounds
 const blinkMat=ps1(new THREE.MeshBasicMaterial({color:0xff8a00,side:THREE.DoubleSide}));
@@ -248,6 +248,8 @@ const poleC=C(0x555566);
 
 function buildWorld(data){
   B={x0:data.bounds[0],z0:data.bounds[1],x1:data.bounds[2],z1:data.bounds[3]};
+  mapTheta=(data.theta||0)*Math.PI/180;
+  if(data.startHint)startHint=data.startHint;
   const g=data.grid;G={x0:g.x0,z0:g.z0,cell:g.cell,nx:g.nx,nz:g.nz,c:g.c,h:Float32Array.from(g.h,v=>v/10)};
   const worldC=new Chunks(), walkC=new Chunks(), roadC=new Chunks(), dashC=new Chunks(), bulbC=new Chunks(), glowC=new Chunks();
   const bldC={lanai:new Chunks(),house:new Chunks(),shop:new Chunks(),deck:new Chunks()};
@@ -278,10 +280,11 @@ function buildWorld(data){
       geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));geo.setAttribute('color',new THREE.Float32BufferAttribute(cols,3));geo.setIndex(idx);geo.computeBoundingSphere();
       scene.add(new THREE.Mesh(geo,terrMat));
     }
-    const ocean=new THREE.Mesh(new THREE.PlaneGeometry(16000,16000),oceanMat);ocean.rotation.x=-Math.PI/2;scene.add(ocean);   // sea level = 0
-    // far-off Ko'olau ridge to the north, as an unfogged silhouette
+    const ocean=new THREE.Mesh(new THREE.PlaneGeometry(26000,26000),oceanMat);ocean.rotation.x=-Math.PI/2;scene.add(ocean);   // sea level = 0
+    // far-off Ko'olau ridge to the north (mauka), as an unfogged silhouette
     const mb=new MB();let prev=null;
-    for(let x=-7000;x<=7000;x+=230){
+    const rx=Math.max(7000,Math.ceil(Math.max(-B.x0,B.x1)+5500));
+    for(let x=-rx;x<=rx;x+=230){
       const cur={x,h:rr(330,700),z:B.z0-2300+rr(-150,150)};
       if(prev){const c=C(0x35523a).offsetHSL(0,0,rr(-.04,.04));
         mb.tri([prev.x,0,B.z0-1500],[cur.x,0,B.z0-1500],[prev.x,prev.h,prev.z],c);mb.tri([cur.x,0,B.z0-1500],[cur.x,cur.h,cur.z],[prev.x,prev.h,prev.z],c.clone().multiplyScalar(.85));}
@@ -624,7 +627,8 @@ function buildWorld(data){
       if(rd.rank>=3){const px=x-nx*side*(rd.hw+3.5),pz=z-nz*side*(rd.hw+3.5);if(free(px,pz,1.5)&&cls(px,pz)!==4)palm(px,pz,rr(9,15))}
     }
   }
-  for(let k=0,made=0;k<60000&&made<2600;k++){                           // parks, beaches & sparse golf fairways get palms (never sports courts)
+  const palmCap=Math.round(((B.x1-B.x0)*(B.z1-B.z0)/26e6)*2600);
+  for(let k=0,made=0;k<95000&&made<palmCap;k++){                        // parks, beaches & sparse golf fairways get palms (never sports courts)
     const x=rr(B.x0,B.x1),z=rr(B.z0,B.z1),c=cls(x,z);
     if((c===1&&R()<0.5||c===2&&R()<0.25||c===3&&R()<0.06)&&free(x,z,2)){palm(x,z,rr(8,16));made++}
   }
@@ -1309,11 +1313,11 @@ const S={mode:'load',x:0,y:0,z:0,h:0,v:0,vx:0,vz:0,steer:0,fuel:0,dist:0,tod:0,t
 const camPos=new THREE.Vector3(), camLook=new THREE.Vector3();
 const start0={x:0,z:0,h:0}, _ro={};
 function findStart(){
-  // nearest bit of Kalakaua Ave to the middle of Waikiki, pointed west towards the sunset
-  let best=1e9;const want=roadNames.findIndex(n=>plain(n)==='Kalakaua Ave');
+  // nearest bit of Kalakaua Ave to the middle of Waikiki, pointed Ewa towards the sunset
+  let best=1e9;const want=roadNames.findIndex(n=>plain(n)==='Kalakaua Ave'), [hx,hz]=startHint;
   for(let s=0;s<SEGN.length;s++){
     if(want>=0&&SEGN[s]!==want)continue;
-    const d=Math.hypot(SEG[s*5]+250,SEG[s*5+1]-150);
+    const d=Math.hypot(SEG[s*5]-hx,SEG[s*5+1]-hz);
     if(d<best){best=d;let ex=SEG[s*5+2]-SEG[s*5],ez=SEG[s*5+3]-SEG[s*5+1];if(ex>0){ex=-ex;ez=-ez}start0.x=SEG[s*5];start0.z=SEG[s*5+1];start0.h=Math.atan2(ex,ez)}
   }
 }
@@ -1383,7 +1387,7 @@ function streetName(){
   const z=zoneAt(S.x,S.z);
   if(z)return z.n;
   const c=cls(S.x,S.z);
-  return c===2?'The Beach':c===3?'Ala Wai Golf Course':c===4?'The Courts':c===1?'Somebody\u2019s Lawn':(S.y-1.2)/1.4>40?'Diamond Head':'Off Road';
+  return c===2?'The Beach':c===3?'Ala Wai Golf Course':c===4?'The Courts':c===1?'Somebody\u2019s Lawn':(S.y-1.2)/1.4>40?(S.x<-2000?'Punchbowl':S.z<0&&S.x<1200?'Round Top':'Diamond Head'):'Off Road';
 }
 
 // Honolulu-style street blades: one blade for the street you're on, a second (smaller, crossed) one popping up from behind at intersections.
@@ -1754,7 +1758,8 @@ function look(dt){
   k3(KEY.hs,t,hemi.color);k3(KEY.hg,t,hemi.groundColor);hemi.intensity=lerp(1.7,1.35,n);
   k3(KEY.sun,t,sun.color);sun.intensity=lerp(2.2,0.7,smooth(0,0.6,t));
   k3(KEY.sea,t,oceanMat.color);
-  sunDir.set(-1,lerp(0.13,-0.2,smooth(0,0.45,t)),0.32).normalize();skyU.sunDir.value.copy(sunDir);skyU.night.value=smooth(0.35,0.5,t);
+  const se=-1, ss=0.32, ct=Math.cos(mapTheta), st=Math.sin(mapTheta);
+  sunDir.set(se*ct+ss*st,lerp(0.13,-0.2,smooth(0,0.45,t)),-se*st+ss*ct).normalize();skyU.sunDir.value.copy(sunDir);skyU.night.value=smooth(0.35,0.5,t);
   _v.copy(sunDir).lerp(skyU.moonDir.value,n);_v.y=Math.max(_v.y,0.15);
   sun.position.copy(car.position).addScaledVector(_v,100);sun.target.position.copy(car.position);
   stars.material.opacity=n;blinkMat.color.setHex(Math.floor(S.time*2.2)%2?0xffa020:0x4a2600);

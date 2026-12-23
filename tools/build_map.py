@@ -18,19 +18,27 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW = os.path.join(ROOT, 'data', 'raw')
 os.makedirs(RAW, exist_ok=True)
 
-# Ala Moana -> Waikiki -> Kapahulu -> Diamond Head
-S, Wl, N, E = 21.253, -157.848, 21.297, -157.796
-LAT0, LON0 = (S + N) / 2, (Wl + E) / 2
+# Rotated Honolulu corridor: Downtown / Chinatown / Punchbowl -> Kaka'ako -> Ala Moana -> Waikiki -> Round Top -> Kaimuki -> Diamond Head
+# +x = ESE (Diamond Head, 33 deg south of east), +z = SSW (Makai / toward the Pacific)
+LAT0, LON0 = 21.2895, -157.8265
+THETA_DEG = 33.0
+THETA = math.radians(THETA_DEG)
+CT, ST = math.cos(THETA), math.sin(THETA)
 MX, MZ = 111320 * math.cos(math.radians(LAT0)), 110574
-MARGIN, CELL = 400, 10          # metres of bare terrain around the map; height-grid cell size
+HALF_X, HALF_Z = 4900, 2400     # 9.8 km x 4.8 km (~47 km^2)
+MARGIN, CELL = 400, 12          # metres of bare terrain around the map; height-grid cell size
 EXAG, SEA = 1.4, -1.5           # vertical exaggeration; height given to water cells
 ZOOM = 14
 UA = {'User-Agent': 'nova-paradise-prototype/0.1'}
 
-def proj(lat, lon):             # +x east, +z south, metres
-    return ((lon - LON0) * MX, -(lat - LAT0) * MZ)
+def proj(lat, lon):             # rotated local metres (+x Diamond Head / ESE, +z Makai / SSW)
+    e = (lon - LON0) * MX
+    s = -(lat - LAT0) * MZ
+    return (e * CT + s * ST, -e * ST + s * CT)
 def unproj(x, z):
-    return (LAT0 - z / MZ, LON0 + x / MX)
+    e = x * CT - z * ST
+    s = x * ST + z * CT
+    return (LAT0 - s / MZ, LON0 + e / MX)
 
 def cached(name, fetch):
     p = os.path.join(RAW, name)
@@ -56,9 +64,15 @@ def overpass(q):
         time.sleep(15)
     raise last
 
-bb = f'({S},{Wl},{N},{E})'
+x0, z0, x1, z1 = -HALF_X, -HALF_Z, HALF_X, HALF_Z           # map bounds (z0 = mauka / inland)
+gx0, gz0, gx1, gz1 = x0 - MARGIN, z0 - MARGIN, x1 + MARGIN, z1 + MARGIN
+def poly_str(ax0, az0, ax1, az1):
+    cs = [unproj(ax0, az0), unproj(ax1, az0), unproj(ax1, az1), unproj(ax0, az1)]
+    return 'poly:"' + ' '.join(f'{la:.6f} {lo:.6f}' for la, lo in cs) + '"'
+
+bb = f'({poly_str(x0, z0, x1, z1)})'
 HW = 'motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link'
-main = json.loads(cached('osm_main.json', lambda: overpass(f'''[out:json][timeout:240];(
+main = json.loads(cached('osm_main_rot.json', lambda: overpass(f'''[out:json][timeout:240];(
  way["highway"~"^({HW})$"]{bb};
  way["building"]{bb};
  way["natural"~"^(water|beach|wood|scrub)$"]{bb};
@@ -70,12 +84,11 @@ main = json.loads(cached('osm_main.json', lambda: overpass(f'''[out:json][timeou
  nwr["amenity"="fuel"]{bb};
 );out geom;''')))['elements']
 
-x0, z0 = proj(N, Wl); x1, z1 = proj(S, E)                   # map bounds (z0 = north)
-gx0, gz0, gx1, gz1 = x0 - MARGIN, z0 - MARGIN, x1 + MARGIN, z1 + MARGIN
-gS, gW = unproj(gx1, gz1)[0], unproj(gx0, 0)[1]
-gN, gE = unproj(gx0, gz0)[0], unproj(gx1, 0)[1]
-coast = json.loads(cached('osm_coast.json', lambda: overpass(
-    f'[out:json][timeout:120];way["natural"="coastline"]({gS-0.003},{gW-0.003},{gN+0.003},{gE+0.003});out geom;')))['elements']
+gcorners = [unproj(gx0, gz0), unproj(gx1, gz0), unproj(gx1, gz1), unproj(gx0, gz1)]
+gS, gN = min(c[0] for c in gcorners), max(c[0] for c in gcorners)
+gW, gE = min(c[1] for c in gcorners), max(c[1] for c in gcorners)
+coast = json.loads(cached('osm_coast_rot.json', lambda: overpass(
+    f'[out:json][timeout:120];way["natural"="coastline"]({gS-0.004},{gW-0.004},{gN+0.004},{gE+0.004});out geom;')))['elements']
 
 def pts(geom):
     return [proj(g['lat'], g['lon']) for g in geom if g]
@@ -276,8 +289,10 @@ def fill(arr, ring, value):
 wall = np.zeros((nz, nx), bool)
 for el in coast: stamp(wall, pts(el['geometry']), 0)
 lab, _ = ndimage.label(~wall)
-assert not wall[nz - 1, 0], 'sea seed sits on the coastline'
-wet = lab == lab[nz - 1, 0]                       # flood-fill the sea from the SW corner
+seeds = [(nz - 1, 0), (nz - 1, nx // 2), (nz - 1, nx - 1)]
+sea_labs = {lab[j, i] for j, i in seeds if not wall[j, i]}
+assert sea_labs, 'all sea seeds sit on the coastline'
+wet = np.isin(lab, list(sea_labs))                # flood-fill the Pacific from the makai (ocean) edge
 print('sea fraction %.2f' % wet.mean())
 for r in water: fill(wet, r, True)
 for c in canals: stamp(wet, c, 12)
@@ -306,12 +321,12 @@ for ty in range(ty0, ty1 + 1):
         png = cached(f'dem_{ZOOM}_{tx}_{ty}.png', lambda: urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=60).read())
         a = np.asarray(Image.open(io.BytesIO(png)).convert('RGB'), np.float32)
         mosaic[(ty - ty0) * 256:(ty - ty0 + 1) * 256, (tx - tx0) * 256:(tx - tx0 + 1) * 256] = a[..., 0] * 256 + a[..., 1] + a[..., 2] / 256 - 32768
-lat = LAT0 - (gz0 + np.arange(nz) * CELL) / MZ
-lon = LON0 + (gx0 + np.arange(nx) * CELL) / MX
+X, Z = np.meshgrid(gx0 + np.arange(nx) * CELL, gz0 + np.arange(nz) * CELL)
+lat = LAT0 - (X * ST + Z * CT) / MZ
+lon = LON0 + (X * CT - Z * ST) / MX
 n = 2 ** ZOOM
-px = ((lon + 180) / 360 * n - tx0) * 256 - 0.5
-py = ((1 - np.arcsinh(np.tan(np.radians(lat))) / math.pi) / 2 * n - ty0) * 256 - 0.5
-PY, PX = np.meshgrid(py, px, indexing='ij')
+PX = ((lon + 180) / 360 * n - tx0) * 256 - 0.5
+PY = ((1 - np.arcsinh(np.tan(np.radians(lat))) / math.pi) / 2 * n - ty0) * 256 - 0.5
 dem = ndimage.map_coordinates(mosaic, [PY, PX], order=1, mode='nearest')
 dem = ndimage.gaussian_filter(np.maximum(dem, 0), 1.3)
 print('elevation max %.0f m' % dem.max())
@@ -319,8 +334,11 @@ h = np.where(wet, SEA, 1.2 + EXAG * dem)
 
 zones.sort(key=lambda z: z['a'])
 zones = [{'n': z['n'], 'k': z['k'], 'p': z['p']} for z in zones if z['a'] > 100]
+sx, sz = proj(21.2775, -157.8280)                 # Kalakaua Ave in central Waikiki
 out = {
     'attribution': 'Map data (c) OpenStreetMap contributors (ODbL). Elevation: Mapzen/AWS Terrain Tiles.',
+    'theta': THETA_DEG,
+    'startHint': [r1(sx), r1(sz)],
     'bounds': [r1(x0), r1(z0), r1(x1), r1(z1)],
     'grid': {'x0': r1(gx0), 'z0': r1(gz0), 'cell': CELL, 'nx': nx, 'nz': nz,
              'h': [int(round(v * 10)) for v in h.ravel()], 'c': ''.join(str(int(v)) for v in cls.ravel())},
