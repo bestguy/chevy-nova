@@ -1152,7 +1152,7 @@ function tSpawn(c,rMin,rMax){
     if(Math.hypot(_tp.x-S.x,_tp.z-S.z)<rMin*0.8)continue;
     let clear=true;for(const o of tCars)if(o.on&&Math.hypot(o.x-_tp.x,o.z-_tp.z)<14){clear=false;break}
     if(!clear)continue;
-    c.on=true;c.x=_tp.x;c.z=_tp.z;c.y=H(c.x,c.z);c.h=Math.atan2(e.dx,e.dz);c.stun=c.wait=c.ghost=0;c.pitch=0;c.dodge=c.jolt=c.weaveT=c.smoke=c.gawkT=c.busT=c.blindT=0;
+    c.on=true;c.x=_tp.x;c.z=_tp.z;c.y=H(c.x,c.z);c.h=Math.atan2(e.dx,e.dz);c.stun=c.wait=c.ghost=0;c.pitch=0;c.roll=0;c.dodge=c.jolt=c.weaveT=c.smoke=c.gawkT=c.busT=c.blindT=0;
     c.nerve=Math.random();c.yieldT=0;c.hiT=0;c.tourist=c.type.def.kind==='tourist'||!c.type.def.kind&&Math.random()<0.12;c.gawkCd=8+Math.random()*30;c.busCd=6+Math.random()*16;
     c.spd=(0.8+Math.random()*0.35)*c.type.def.speed;c.v=TSPEED[e.rank]*c.spd*0.7;tPickNext(c);
     const paints=c.type.def.paints||PAINTS;_c.setHex(paints[Math.floor(Math.random()*paints.length)]);
@@ -1298,10 +1298,13 @@ function stepTraffic(dt){
         }
       }
     }
-    // draw
+    // draw: match both pitch (up/down) and roll (side-to-side bank) to the terrain surface
     c.y=H(c.x,c.z)+0.13;
-    const pitch=-Math.atan((H(c.x+fx*1.5,c.z+fz*1.5)-H(c.x-fx*1.5,c.z-fz*1.5))/3);c.pitch=lerp(c.pitch,pitch,1-Math.exp(-8*dt));
-    _e.set(c.pitch,c.h,0,'YXZ');_q.setFromEuler(_e);_s.set(1,1,1);_m.compose(_v.set(c.x,c.y,c.z),_q,_s);
+    const dfx=Math.sin(c.h), dfz=Math.cos(c.h), dL=Math.max(1.0,c.type.hl*0.7), dW=Math.max(0.6,c.type.hw*0.85), tk=1-Math.exp(-10*dt);
+    const pitch=-Math.atan((H(c.x+dfx*dL,c.z+dfz*dL)-H(c.x-dfx*dL,c.z-dfz*dL))/(2*dL));
+    const roll=Math.atan((H(c.x+dfz*dW,c.z-dfx*dW)-H(c.x-dfz*dW,c.z+dfx*dW))/(2*dW));
+    c.pitch=lerp(c.pitch,pitch,tk);c.roll=lerp(c.roll,roll,tk);
+    _e.set(c.pitch,c.h,c.roll,'YXZ');_q.setFromEuler(_e);_s.set(1,1,1);_m.compose(_v.set(c.x,c.y,c.z),_q,_s);
     for(const m of c.type.meshes)m.setMatrixAt(c.slot,_m);
   }
   for(const c of tCars)if(!c.on&&!c.hidden){_m.makeScale(0,0,0);for(const m of c.type.meshes)m.setMatrixAt(c.slot,_m);c.hidden=true}else if(c.on)c.hidden=false;
