@@ -326,7 +326,8 @@ out = {
              'h': [int(round(v * 10)) for v in h.ravel()], 'c': ''.join(str(int(v)) for v in cls.ravel())},
     'roads': roads, 'buildings': buildings, 'fuel': fuel, 'courts': courts, 'zones': zones,
 }
-dst = os.path.join(ROOT, 'data', 'honolulu.json')
+dst = os.path.join(ROOT, 'public', 'data', 'honolulu.json')
+os.makedirs(os.path.dirname(dst), exist_ok=True)
 with open(dst, 'w') as f: json.dump(out, f, separators=(',', ':'))
 named = sorted({r['n'] for r in roads if r['n']})
 print(f"{len(roads)} roads ({len(named)} names, {sum(1 for r in roads if r.get('b'))} bridges), {len(buildings)} buildings ({sum(1 for b in buildings if b['h'])} with height), "
