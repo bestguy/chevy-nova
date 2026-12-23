@@ -10,6 +10,7 @@ Run:  python3 tools/build_map.py        (raw downloads are cached in data/raw; d
 """
 import io, json, math, os, re, urllib.parse, urllib.request
 import numpy as np
+import tifffile
 from PIL import Image
 from matplotlib.path import Path as MPath
 from scipy import ndimage
@@ -155,7 +156,7 @@ def short_sign(name, kind):
         s = out or s[:18]
     return s if len(s) >= 2 else ''
 
-roads, buildings, fuel, water, green, golf, sandp, canals, courts, zones = [], [], [], [], [], [], [], [], [], []
+roads, buildings, fuel, water, green, golf, sandp, woodp, scrubp, canals, courts, zones = [], [], [], [], [], [], [], [], [], [], [], []
 def ring_area(r):
     return abs(sum(r[i][0] * r[(i + 1) % len(r)][1] - r[(i + 1) % len(r)][0] * r[i][1] for i in range(len(r)))) / 2
 for el in main:
@@ -251,7 +252,11 @@ for el in main:
             sandp += rs
         else:
             green += rs
-    elif t.get('natural') in ('wood', 'scrub') or 'leisure' in t or 'landuse' in t:
+    elif t.get('natural') == 'wood':
+        woodp += rings_of(el)
+    elif t.get('natural') == 'scrub':
+        scrubp += rings_of(el)
+    elif 'leisure' in t or 'landuse' in t:
         rs = rings_of(el); green += rs
         nm = t.get('name', '').strip()
         if nm and t.get('leisure') in ('park', 'garden'):
@@ -301,14 +306,6 @@ for rd in roads:
     p = rd['p']; stamp(dry, list(zip(p[0::2], p[1::2])), rd['w'] / 2 + 6, step=4)
 wet &= ~dry
 
-cls = np.zeros((nz, nx), np.uint8)                 # 0 urban, 1 green, 2 sand, 3 golf fairway, 4 sports court
-for r in green: fill(cls, r, 1)
-for r in golf: fill(cls, r, 3)
-for r in sandp: fill(cls, r, 2)
-for ct in courts:
-    p = ct['p']
-    fill(cls, list(zip(p[0::2], p[1::2])) + [(p[0], p[1])], 4)
-
 # elevation
 def tile_xy(lat, lon):
     n = 2 ** ZOOM
@@ -332,11 +329,51 @@ dem = ndimage.gaussian_filter(np.maximum(dem, 0), 1.3)
 print('elevation max %.0f m' % dem.max())
 h = np.where(wet, SEA, 1.2 + EXAG * dem)
 
+# land cover: 0 urban, 1 park grass, 2 sand, 3 golf fairway, 4 sports court, 5 wooded canopy, 6 coastal scrub, 7 bare volcanic rock
+cls = np.zeros((nz, nx), np.uint8)
+wc_url = 'https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_N21W159_Map.tif'
+wc_path = os.path.join(RAW, 'worldcover_N21W159.tif')
+if not os.path.exists(wc_path):
+    print('fetching worldcover_N21W159.tif')
+    with open(wc_path, 'wb') as f:
+        f.write(urllib.request.urlopen(urllib.request.Request(wc_url, headers=UA), timeout=180).read())
+with tifffile.TiffFile(wc_path) as tf:
+    p0 = tf.pages[0]
+    wsx, wsy, _ = p0.tags['ModelPixelScaleTag'].value
+    wlon0, wlat0 = p0.tags['ModelTiepointTag'].value[3:5]
+    warr = p0.asarray()
+wr = np.clip(((wlat0 - lat) / wsy).astype(np.int32), 0, warr.shape[0] - 1)
+wc_i = np.clip(((lon - wlon0) / wsx).astype(np.int32), 0, warr.shape[1] - 1)
+wc = warr[wr, wc_i]
+cls[(wc == 10) | (wc == 95)] = 5                 # satellite tree canopy
+cls[wc == 20] = 6                                # shrubland
+cls[(wc == 30) & (dem > 12)] = 6                 # dry hillside grass/scrub (Diamond Head slopes)
+cls[(wc == 30) & (dem <= 12)] = 1                # lowland grass
+cls[wc == 60] = 7                                # bare rock / volcanic tuff
+# OSM parks fill open grass without erasing real satellite tree groves inside parks
+park_m = np.zeros((nz, nx), bool)
+for r in green: fill(park_m, r, True)
+cls[park_m & (cls != 5)] = 1
+for r in woodp: fill(cls, r, 5)
+for r in scrubp: fill(cls, r, 6)
+for r in golf: fill(cls, r, 3)
+for r in sandp: fill(cls, r, 2)
+for ct in courts:
+    p = ct['p']
+    fill(cls, list(zip(p[0::2], p[1::2])) + [(p[0], p[1])], 4)
+# expose volcanic tuff rock on very steep crater walls & cliffs (Diamond Head rim)
+gy, gx = np.gradient(dem, CELL)
+steep = np.hypot(gx, gy) > 0.52
+cls[steep & (dem > 25) & (cls != 5)] = 7
+cls[wet] = 0
+print('land cover pct -> urban:%.1f park:%.1f sand:%.1f golf:%.1f wood:%.1f scrub:%.1f rock:%.1f' % tuple(
+    (cls[~wet] == k).mean() * 100 for k in (0, 1, 2, 3, 5, 6, 7)))
+
 zones.sort(key=lambda z: z['a'])
 zones = [{'n': z['n'], 'k': z['k'], 'p': z['p']} for z in zones if z['a'] > 100]
 sx, sz = proj(21.2775, -157.8280)                 # Kalakaua Ave in central Waikiki
 out = {
-    'attribution': 'Map data (c) OpenStreetMap contributors (ODbL). Elevation: Mapzen/AWS Terrain Tiles.',
+    'attribution': 'Map data (c) OpenStreetMap contributors (ODbL). Elevation: Mapzen/AWS. Land cover: ESA WorldCover (CC-BY 4.0).',
     'theta': THETA_DEG,
     'startHint': [r1(sx), r1(sz)],
     'bounds': [r1(x0), r1(z0), r1(x1), r1(z1)],

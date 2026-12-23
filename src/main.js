@@ -257,7 +257,7 @@ function buildWorld(data){
 
   // ── terrain: indexed grid chunks, coloured by land use and height
   {
-    const urban=C(0x6c6874), green=C(0x2f7d46), fairway=C(0x469c46), courtG=C(0x767c78), sand=C(0xd9b877), wall=C(0x9a968c), bed=C(0x2a5a6a), hillLo=C(0x6f7a4a), hillHi=C(0x7a6848), col=new THREE.Color();
+    const urban=C(0x6c6874), green=C(0x2f7d46), fairway=C(0x469c46), courtG=C(0x767c78), wood=C(0x235a32), scrubC=C(0x687a42), rockLo=C(0x8e7c62), rockHi=C(0x6e6252), sand=C(0xd9b877), wall=C(0x9a968c), bed=C(0x2a5a6a), hillLo=C(0x6f7a4a), hillHi=C(0x7a6848), col=new THREE.Color();
     const terrMat=lam({vertexColors:true});
     const wet=(i,j)=>G.h[clamp(j,0,G.nz-1)*G.nx+clamp(i,0,G.nx-1)]<0;
     const T=64;
@@ -269,7 +269,8 @@ function buildWorld(data){
         if(h<0)col.copy(bed);
         else{
           const shore=wet(gi-1,gj)||wet(gi+1,gj)||wet(gi,gj-1)||wet(gi,gj+1);
-          if(k===2)col.copy(sand);else if(shore)col.copy(wall);else if(k===3)col.copy(fairway).multiplyScalar((gi+gj)&1?1.05:0.94);else if(k===4)col.copy(courtG);else if(k===1)col.copy(green);
+          if(k===2)col.copy(sand);else if(shore)col.copy(wall);else if(k===3)col.copy(fairway).multiplyScalar((gi+gj)&1?1.05:0.94);else if(k===4)col.copy(courtG);
+          else if(k===5)col.copy(wood);else if(k===6)col.copy(scrubC);else if(k===7)col.lerpColors(rockLo,rockHi,clamp((dem-20)/120,0,1));else if(k===1)col.copy(green);
           else if(dem>14)col.lerpColors(hillLo,hillHi,clamp((dem-14)/110,0,1));else col.copy(urban);
           if(k!==3)col.multiplyScalar(0.9+((gi*7+gj*13)%5)*0.04);
         }
@@ -609,6 +610,38 @@ function buildWorld(data){
       mb.tri(top,mL,mR,gc);mb.tri(mL,t,mR,gc.clone().multiplyScalar(.8));
     }
   }
+  // low-poly canopy dome helper shared by spreading monkeypod/banyan trees and Diamond Head scrub bushes
+  function dome(mb,cx,cy,cz,rx,ry,rz,cTop,cBot,sides,rot){
+    const pts=[];
+    for(let k=0;k<sides;k++){const a=rot+k/sides*6.283;pts.push([cx+Math.cos(a)*rx,cy,cz+Math.sin(a)*rz])}
+    const top=[cx,cy+ry,cz], bot=[cx,cy-ry*0.45,cz];
+    for(let k=0;k<sides;k++){const k1=(k+1)%sides;mb.tri(pts[k],pts[k1],top,cTop);mb.tri(pts[k1],pts[k],bot,cBot)}
+  }
+  function shadeTree(x,z,sc,lowland){
+    const mb=worldC.at(x,z), y=H(x,z)-0.4, h=rr(3.4,5.4)*sc, la=R()*6.283, lean=rr(0.2,0.9)*sc;
+    const tx=x+Math.cos(la)*lean, tz=z+Math.sin(la)*lean, tc=C(0x634a34).offsetHSL(0,0,rr(-.05,.05));
+    const r0=0.46*sc, r1=0.28*sc, rot=R()*6.283;
+    const p0=[],p1=[];
+    for(let k=0;k<5;k++){const a=rot+k/5*6.283;p0.push([x+Math.cos(a)*r0,y,z+Math.sin(a)*r0]);p1.push([tx+Math.cos(a)*r1,y+h,tz+Math.sin(a)*r1])}
+    for(let k=0;k<5;k++){const k1=(k+1)%5;mb.quad(p0[k],p0[k1],p1[k1],p1[k],tc)}
+    // wide flat-topped monkeypod / tropical canopy (occasional golden or coral shower tree in lowland parks)
+    const bloom=lowland&&R()<0.035;
+    const gc=bloom?(R()<0.5?C(0xe6b832):C(0xe05848)):C(0x287338).offsetHSL(rr(-.04,.04),rr(-.08,.06),rr(-.08,.06));
+    const gcBot=gc.clone().multiplyScalar(0.68), cy=y+h+0.8*sc, cr=rr(3.6,5.0)*sc, ch=rr(1.7,2.5)*sc;
+    dome(mb,tx,cy,tz,cr,ch,cr*rr(0.88,1.12),gc,gcBot,6,rot);
+    for(let l=0;l<2;l++){
+      const a=rot+l*2.7+rr(-0.5,0.5), d=cr*0.52, lr=cr*rr(0.55,0.72);
+      dome(mb,tx+Math.cos(a)*d,cy-0.3*sc,tz+Math.sin(a)*d,lr,ch*0.75,lr,gc.clone().multiplyScalar(l?0.92:1.06),gcBot,5,rot+l);
+    }
+  }
+  function scrub(x,z,sc){
+    const mb=worldC.at(x,z), y=H(x,z)-0.15, rot=R()*6.283;
+    const gc=C(0x5a723a).offsetHSL(rr(-.04,.04),rr(-.08,.06),rr(-.06,.06)), gcBot=gc.clone().multiplyScalar(0.72);
+    const r=rr(1.5,2.4)*sc, h=rr(0.95,1.55)*sc;
+    dome(mb,x,y+h*0.35,z,r,h,r*rr(0.8,1.2),gc,gcBot,5,rot);
+    const a=rot+rr(0,6.28), r2=r*rr(0.6,0.85);
+    dome(mb,x+Math.cos(a)*r*0.55,y+h*0.25,z+Math.sin(a)*r*0.55,r2,h*0.8,r2,gc.clone().multiplyScalar(0.9),gcBot,5,rot+1);
+  }
   const white=C(0xffffff), guv=[[0,0],[1,0],[1,1],[0,1]];
   function lamp(x,z,cx,cz){
     const y=H(x,z), gy=H(cx,cz)+0.3;
@@ -627,10 +660,19 @@ function buildWorld(data){
       if(rd.rank>=3){const px=x-nx*side*(rd.hw+3.5),pz=z-nz*side*(rd.hw+3.5);if(free(px,pz,1.5)&&cls(px,pz)!==4)palm(px,pz,rr(9,15))}
     }
   }
-  const palmCap=Math.round(((B.x1-B.x0)*(B.z1-B.z0)/26e6)*2600);
-  for(let k=0,made=0;k<95000&&made<palmCap;k++){                        // parks, beaches & sparse golf fairways get palms (never sports courts)
+  const areaScale=(B.x1-B.x0)*(B.z1-B.z0)/26e6;
+  const palmCap=Math.round(areaScale*1800), woodCap=Math.round(areaScale*2400), scrubCap=Math.round(areaScale*1300);
+  for(let k=0,pN=0,wN=0,sN=0;k<160000&&(pN<palmCap||wN<woodCap||sN<scrubCap);k++){
     const x=rr(B.x0,B.x1),z=rr(B.z0,B.z1),c=cls(x,z);
-    if((c===1&&R()<0.5||c===2&&R()<0.25||c===3&&R()<0.06)&&free(x,z,2)){palm(x,z,rr(8,16));made++}
+    if(c===5&&wN<woodCap&&free(x,z,2.4)){
+      const dem=(H(x,z)-1.2)/1.4;
+      if(dem<18&&R()<0.14&&pN<palmCap){palm(x,z,rr(9,16));pN++}
+      else{shadeTree(x,z,dem>25?rr(0.95,1.55):rr(0.75,1.25),dem<20);wN++}
+    }else if(c===6&&sN<scrubCap&&free(x,z,1.8)){
+      scrub(x,z,rr(0.75,1.4));sN++;
+    }else if((c===1&&R()<0.45||c===2&&R()<0.25||c===3&&R()<0.06)&&pN<palmCap&&free(x,z,2)){
+      palm(x,z,rr(8,16));pN++;
+    }
   }
 
   // ── road-construction barricades wherever a street crosses the edge of the drivable area
@@ -1630,8 +1672,8 @@ function step(dt){
   const turn=S.steer*clamp(S.v/7,-1,1)*2.0*(1-0.5*Math.min(1,Math.abs(S.v)/VMAX));
   // tyres: steering asks for a sideways force (turn rate x speed). Ask for more than the tyres have and they let go:
   // the car keeps travelling the way it was going while the nose comes round, and past a point the tail overtakes it.
-  // grip by surface: tarmac 19, sports court 17, bare ground 15, sand 11, grass/fairway 9 (parks & fairways are where it really lets go)
-  const surf=offroad?cls(S.x,S.z):0, GRIP=(!offroad?19:surf===1||surf===3?9:surf===2?11:surf===4?17:15)*(hb?0.45:1), aLat=Math.abs(turn*S.v), sp0=Math.hypot(S.vx,S.vz), over=aLat/GRIP-1;
+  // grip by surface: tarmac 19, sports court 17, bare ground 15, rock 12, sand 11, grass/wood/scrub 9
+  const surf=offroad?cls(S.x,S.z):0, GRIP=(!offroad?19:surf===1||surf===3||surf===5||surf===6?9:surf===2?11:surf===7?12:surf===4?17:15)*(hb?0.45:1), aLat=Math.abs(turn*S.v), sp0=Math.hypot(S.vx,S.vz), over=aLat/GRIP-1;
   const sd=sp0>3?(fx*S.vz-fz*S.vx)/sp0:0, slip=Math.abs(sd);                // slip: 0 = pointing where it's going, 1 = fully sideways (sd is signed: which way the nose is out)
   const counter=S.v>0&&slip>0.08&&sd*turn<0;                                 // steering into the slide
   // a little too fast only gets a part slide (a drift you can hold on the throttle); a lot too fast lets go completely.
