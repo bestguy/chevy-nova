@@ -301,6 +301,19 @@ wet = np.isin(lab, list(sea_labs))                # flood-fill the Pacific from 
 print('sea fraction %.2f' % wet.mean())
 for r in water: fill(wet, r, True)
 for c in canals: stamp(wet, c, 12)
+# keep bridge guardrails only on bridges that actually cross water (not flat H-1 road-over-road overpasses)
+for rd in roads:
+    if not rd.get('b'): continue
+    p = rd['p']; over_water = False
+    for k in range(0, len(p) - 2, 2):
+        ax, az, bx, bz = p[k], p[k + 1], p[k + 2], p[k + 3]
+        steps = max(1, int(math.hypot(bx - ax, bz - az) / 4))
+        for m in range(steps + 1):
+            i, j = int(round(gi(ax + (bx - ax) * m / steps))), int(round(gj(az + (bz - az) * m / steps)))
+            if 0 <= i < nx and 0 <= j < nz and wet[j, i]:
+                over_water = True; break
+        if over_water: break
+    if not over_water: rd.pop('b', None)
 dry = np.zeros((nz, nx), bool)                     # every drivable road stays above water (bridges become causeways)
 for rd in roads:
     p = rd['p']; stamp(dry, list(zip(p[0::2], p[1::2])), rd['w'] / 2 + 6, step=4)
