@@ -12,7 +12,7 @@
   #street{position:absolute;left:50%;top:0;transform:translateX(-50%);width:min(96vw,800px);aspect-ratio:800/140;height:auto;display:block;pointer-events:none;image-rendering:pixelated}
   #hud{position:fixed;top:0;left:0;right:0;display:flex;justify-content:flex-start;align-items:flex-start;padding:14px 18px;pointer-events:none;text-shadow:2px 2px 0 #000}
   .panel{background:rgba(10,8,30,.72);border:3px solid #ffd23f;border-radius:6px;padding:4px 12px 6px}
-  #mirror{position:fixed;top:0;right:18px;width:min(372px,36vw);aspect-ratio:248/102;height:auto;display:block;pointer-events:none;image-rendering:pixelated;filter:drop-shadow(0 4px 0 rgba(0,0,0,.45));opacity:0;transition:opacity .25s}
+  #mirror{position:fixed;top:0;right:18px;width:min(372px,36vw);aspect-ratio:248/216;height:auto;display:block;pointer-events:none;image-rendering:pixelated;opacity:0;transition:opacity .25s}
   #mirror.show{opacity:1}
   #cash{font-size:24px;text-align:center;color:#7dff6b;margin-top:2px;transition:color .15s}
   #cash.loss{color:#ff4a3a}
@@ -42,7 +42,7 @@
     <div id="gasdir">GAS 57&cent;/GAL <span id="arrow">&#9650;</span> <span id="gasdist"></span></div>
   </div>
   <canvas id="street" width="800" height="140"></canvas>
-  <canvas id="mirror" width="372" height="153"></canvas>
+  <canvas id="mirror" width="372" height="324"></canvas>
 </div>
 
 <!-- instrument panel, after the real mid-70s Nova dash (dash.png): fuel | strip speedometer + odometer + PRNDL | clock -->

@@ -3,9 +3,10 @@ import * as THREE from 'three';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 
-const MW = 248, MH = 102;
-// inner glass rectangle in logical 248x102 mirror bezel coordinates
+const MW = 248, MH = 216;
+// inner glass rectangle in logical 248x216 mirror canvas coordinates (mirror bezel occupies y=0..102; hanging tree uses y=92..216)
 const GX0 = 13, GY0 = 23, GW = 222, GH = 62;
+const TREE_PX = 124, TREE_PY = 99, TREE_STR = 17, TREE_W = 58, TREE_H = 84;
 
 function rrect(g, x, y, w, h, r) {
   g.beginPath();
@@ -364,63 +365,160 @@ export function createMirror(mirrorEl, skyU) {
   }
   mouth.add(mSmile, mOpen, mWince, mFrown);
 
-  // ── draw the pixel-matched 1975 Nova chrome/black mirror frame + mounting stalk onto #mirror
+  // ── pre-rendered "Pine Tree / FRESH" hanging air freshener sprite (after ref/tree.png)
+  const treeSprite = document.createElement('canvas');
+  treeSprite.width = 120; treeSprite.height = 176;
+  {
+    const g = treeSprite.getContext('2d');
+    const cx = 60;
+    const outline = () => {
+      g.beginPath();
+      g.moveTo(cx, 5);
+      // right silhouette: scalloped pine boughs down to flared trunk + pedestal base
+      g.quadraticCurveTo(cx + 5, 13, cx + 11, 20);
+      g.quadraticCurveTo(cx + 12, 23, cx + 9, 25);
+      g.quadraticCurveTo(cx + 21, 33, cx + 25, 42);
+      g.quadraticCurveTo(cx + 25, 46, cx + 16, 46);
+      g.quadraticCurveTo(cx + 30, 56, cx + 34, 64);
+      g.quadraticCurveTo(cx + 34, 68, cx + 24, 68);
+      g.quadraticCurveTo(cx + 42, 79, cx + 46, 87);
+      g.quadraticCurveTo(cx + 47, 91, cx + 43, 93);
+      g.quadraticCurveTo(cx + 50, 99, cx + 47, 105);
+      g.quadraticCurveTo(cx + 44, 108, cx + 39, 108);
+      g.quadraticCurveTo(cx + 53, 114, cx + 50, 123);
+      g.quadraticCurveTo(cx + 45, 130, cx + 31, 128);
+      g.quadraticCurveTo(cx + 23, 125, cx + 15, 128);
+      g.quadraticCurveTo(cx + 14, 137, cx + 20, 144);
+      g.lineTo(cx + 32, 144);
+      g.quadraticCurveTo(cx + 36, 144, cx + 36, 148);
+      g.lineTo(cx + 36, 165);
+      g.quadraticCurveTo(cx + 36, 169, cx + 32, 169);
+      // bottom across to left pedestal corner
+      g.lineTo(cx - 32, 169);
+      g.quadraticCurveTo(cx - 36, 169, cx - 36, 165);
+      g.lineTo(cx - 36, 148);
+      g.quadraticCurveTo(cx - 36, 144, cx - 32, 144);
+      g.lineTo(cx - 20, 144);
+      // left silhouette mirrored back up to tip
+      g.quadraticCurveTo(cx - 14, 137, cx - 15, 128);
+      g.quadraticCurveTo(cx - 23, 125, cx - 31, 128);
+      g.quadraticCurveTo(cx - 45, 130, cx - 50, 123);
+      g.quadraticCurveTo(cx - 53, 114, cx - 39, 108);
+      g.quadraticCurveTo(cx - 44, 108, cx - 47, 105);
+      g.quadraticCurveTo(cx - 50, 99, cx - 43, 93);
+      g.quadraticCurveTo(cx - 47, 91, cx - 46, 87);
+      g.quadraticCurveTo(cx - 42, 79, cx - 24, 68);
+      g.quadraticCurveTo(cx - 34, 68, cx - 34, 64);
+      g.quadraticCurveTo(cx - 30, 56, cx - 16, 46);
+      g.quadraticCurveTo(cx - 25, 46, cx - 25, 42);
+      g.quadraticCurveTo(cx - 21, 33, cx - 9, 25);
+      g.quadraticCurveTo(cx - 12, 23, cx - 11, 20);
+      g.quadraticCurveTo(cx - 5, 13, cx, 5);
+      g.closePath();
+    };
+
+    outline();
+    g.fillStyle = '#05361d';
+    g.fill();
+    g.strokeStyle = '#021f10';
+    g.lineWidth = 2.5;
+    g.stroke();
+
+    // tilted white "Pine Tree" banner across the boughs (shaded ~50% to sit inside cab lighting)
+    g.save();
+    g.translate(cx, 88);
+    g.rotate(-0.165);
+    g.fillStyle = '#808682';
+    g.fillRect(-37, -10.5, 74, 21);
+    g.fillStyle = '#04321a';
+    g.font = '900 14px "Trebuchet MS","Arial Black",Helvetica,Arial,sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText('Pine Tree', 0, 1, 68);
+    g.restore();
+
+    // bottom pedestal white "FRESH" inset label
+    g.fillStyle = '#808682';
+    g.fillRect(cx - 28, 149, 56, 15);
+    g.fillStyle = '#04321a';
+    g.font = '700 12px Helvetica,Arial,sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    if ('letterSpacing' in g) g.letterSpacing = '1px';
+    g.fillText('FRESH', cx + 0.5, 157.2, 50);
+    if ('letterSpacing' in g) g.letterSpacing = '0px';
+
+    // punched hole near the tip for the hanging string
+    g.globalCompositeOperation = 'destination-out';
+    g.beginPath();
+    g.arc(cx, 19, 4.4, 0, Math.PI * 2);
+    g.fill();
+    g.globalCompositeOperation = 'source-over';
+  }
+
+  // ── bake static 1975 Nova chrome/black mirror frame + mounting stalk onto offscreen bezelBg
+  const bezelBg = document.createElement('canvas');
+  let bezelReady = false;
   function drawBezel(s) {
     const cssW = Math.min(372, innerWidth * 0.36);
     const w = Math.max(1, Math.round(cssW / s));
     const h = Math.max(1, Math.round(cssW * MH / MW / s));
-    if (mirrorEl.width === w && mirrorEl.height === h) return;
+    if (mirrorEl.width === w && mirrorEl.height === h && bezelReady) return;
     mirrorEl.width = w; mirrorEl.height = h;
-    ctx.clearRect(0, 0, w, h);
-    ctx.save();
-    ctx.scale(w / MW, h / MH);
+    bezelBg.width = w; bezelBg.height = h;
+    bezelReady = true;
+    const g = bezelBg.getContext('2d');
+    g.clearRect(0, 0, w, h);
+    g.save();
+    g.scale(w / MW, h / MH);
 
     // roof mounting stalk
-    ctx.fillStyle = '#24262b';
-    ctx.fillRect(116, 0, 16, 18);
-    ctx.fillStyle = '#7e828a';
-    ctx.fillRect(119, 0, 5, 16);
-    ctx.fillStyle = '#484b52';
-    ctx.fillRect(108, 0, 32, 4);
+    g.fillStyle = '#24262b';
+    g.fillRect(116, 0, 16, 18);
+    g.fillStyle = '#7e828a';
+    g.fillRect(119, 0, 5, 16);
+    g.fillStyle = '#484b52';
+    g.fillRect(108, 0, 32, 4);
 
     // bottom day/night flipper tab
-    ctx.fillStyle = '#222428';
-    rrect(ctx, 114, 91, 20, 10, 3); ctx.fill();
-    ctx.fillStyle = '#8b8f98';
-    ctx.fillRect(118, 96, 12, 3);
+    g.fillStyle = '#222428';
+    rrect(g, 114, 91, 20, 10, 3); g.fill();
+    g.fillStyle = '#8b8f98';
+    g.fillRect(118, 96, 12, 3);
 
     // outer black vinyl mirror housing
-    ctx.fillStyle = '#15161a';
-    rrect(ctx, 4, 14, 240, 80, 12); ctx.fill();
-    ctx.strokeStyle = '#44464e'; ctx.lineWidth = 2;
-    rrect(ctx, 5, 15, 238, 78, 11); ctx.stroke();
+    g.fillStyle = '#15161a';
+    rrect(g, 4, 14, 240, 80, 12); g.fill();
+    g.strokeStyle = '#44464e'; g.lineWidth = 2;
+    rrect(g, 5, 15, 238, 78, 11); g.stroke();
 
     // brushed chrome inner rim
-    ctx.strokeStyle = '#c4c7ce'; ctx.lineWidth = 2.5;
-    rrect(ctx, 10, 20, 228, 68, 7); ctx.stroke();
+    g.strokeStyle = '#c4c7ce'; g.lineWidth = 2.5;
+    rrect(g, 10, 20, 228, 68, 7); g.stroke();
 
     // punch transparent hole for the 3D WebGL mirror view
-    ctx.clearRect(GX0, GY0, GW, GH);
+    g.clearRect(GX0, GY0, GW, GH);
 
     // subtle diagonal mirror glass glare across the upper-right
-    ctx.save();
-    ctx.beginPath(); ctx.rect(GX0, GY0, GW, GH); ctx.clip();
-    ctx.fillStyle = 'rgba(255,255,255,0.06)';
-    ctx.beginPath();
-    ctx.moveTo(GX0 + 145, GY0); ctx.lineTo(GX0 + 172, GY0);
-    ctx.lineTo(GX0 + 135, GY0 + GH); ctx.lineTo(GX0 + 108, GY0 + GH);
-    ctx.closePath(); ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.09)';
-    ctx.beginPath();
-    ctx.moveTo(GX0 + 180, GY0); ctx.lineTo(GX0 + 189, GY0);
-    ctx.lineTo(GX0 + 152, GY0 + GH); ctx.lineTo(GX0 + 143, GY0 + GH);
-    ctx.closePath(); ctx.fill();
+    g.save();
+    g.beginPath(); g.rect(GX0, GY0, GW, GH); g.clip();
+    g.fillStyle = 'rgba(255,255,255,0.06)';
+    g.beginPath();
+    g.moveTo(GX0 + 145, GY0); g.lineTo(GX0 + 172, GY0);
+    g.lineTo(GX0 + 135, GY0 + GH); g.lineTo(GX0 + 108, GY0 + GH);
+    g.closePath(); g.fill();
+    g.fillStyle = 'rgba(255,255,255,0.09)';
+    g.beginPath();
+    g.moveTo(GX0 + 180, GY0); g.lineTo(GX0 + 189, GY0);
+    g.lineTo(GX0 + 152, GY0 + GH); g.lineTo(GX0 + 143, GY0 + GH);
+    g.closePath(); g.fill();
     // subtle top inner shadow lip
-    ctx.fillStyle = 'rgba(0,0,0,0.28)';
-    ctx.fillRect(GX0, GY0, GW, 3);
-    ctx.restore();
+    g.fillStyle = 'rgba(0,0,0,0.28)';
+    g.fillRect(GX0, GY0, GW, 3);
+    g.restore();
 
-    ctx.restore();
+    g.restore();
+    drawOverlay();
   }
 
   // animation state
@@ -432,13 +530,61 @@ export function createMirror(mirrorEl, skyU) {
     glassTilt: 0, glassVel: 0,
     tailFlare: 0,
     headJoltY: 0, headJoltZ: 0,
+    // hanging pine tree air freshener pendulum + 3D twist + vertical bounce
+    treeAng: 0, treeAngV: 0,
+    treeTwist: 0, treeTwistV: 0,
+    treeBob: 0, treeBobV: 0,
+    prevV: 0,
   };
+
+  function drawOverlay() {
+    const w = mirrorEl.width, h = mirrorEl.height;
+    if (!w || !h) return;
+    ctx.clearRect(0, 0, w, h);
+    ctx.imageSmoothingEnabled = false;
+    if (bezelReady) ctx.drawImage(bezelBg, 0, 0, w, h);
+
+    // draw hanging Pine Tree air freshener below the mirror bezel
+    ctx.save();
+    ctx.scale(w / MW, h / MH);
+    ctx.translate(TREE_PX, TREE_PY);
+    ctx.rotate(st.treeAng);
+
+    const holeY = TREE_STR + 19 / 176 * TREE_H + st.treeBob;
+    const topY = TREE_STR + st.treeBob;
+
+    // elastic dark-green hanging string V-loop from the bottom of the mirror to the punched hole
+    ctx.strokeStyle = '#0b2e1a';
+    ctx.lineWidth = 1.6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-2.4, 0); ctx.lineTo(0, holeY);
+    ctx.moveTo(2.4, 0); ctx.lineTo(0, holeY);
+    ctx.stroke();
+
+    // cardboard tree with horizontal 3D foreshortening when twisting around its string
+    const rawCos = Math.cos(st.treeTwist);
+    const sx = (rawCos < 0 ? -1 : 1) * Math.max(0.14, Math.abs(rawCos));
+    ctx.save();
+    ctx.translate(0, topY);
+    ctx.scale(sx, 1);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(treeSprite, -TREE_W / 2, 0, TREE_W, TREE_H);
+    ctx.restore();
+
+    ctx.restore();
+  }
 
   function react(kind, dur = 1.2) {
     if (kind === 'crash') {
       st.reactKind = 'crash'; st.reactT = Math.max(st.reactT, dur);
-      st.glassVel += (Math.random() < 0.5 ? -1 : 1) * 2.8;
-      st.headJoltY = -0.18; st.headJoltZ = (Math.random() < 0.5 ? -1 : 1) * 0.25;
+      const dir = Math.random() < 0.5 ? -1 : 1;
+      st.glassVel += dir * 2.8;
+      st.headJoltY = -0.18; st.headJoltZ = dir * 0.25;
+      // whip the hanging pine tree sideways, spin it on its string, and bounce it!
+      st.treeAngV += dir * (5.2 + Math.random() * 3.2);
+      st.treeTwistV += -dir * (7.5 + Math.random() * 6.5);
+      st.treeBobV -= 24;
     } else if (kind === 'happy' && st.reactKind !== 'crash') {
       st.reactKind = 'happy'; st.reactT = Math.max(st.reactT, dur);
     } else if (kind === 'tail') {
@@ -555,6 +701,31 @@ export function createMirror(mirrorEl, skyU) {
     dashGlow.intensity = lerp(0.2, 1.85, night) * (S.fuel > 0 ? 1 : 0.2);
     const sigLit = S.haz ? S.hazOn : S.sigOn;
     sigGlow.intensity = sigLit ? lerp(0.25, 1.1, night) : 0;
+
+    // hanging Pine Tree pendulum + twist + bounce physics
+    const dv = dt > 1e-4 ? clamp((S.v - st.prevV) / dt, -35, 35) : 0;
+    st.prevV = S.v;
+    // steering left (S.steer > 0) swings the tree to the right (negative canvas angle)
+    const latForce = -(S.steer * Math.min(S.sp, 26) * 0.75 + S.yawV * 5.2 - (S.roll || 0) * 14);
+    const roadJitter = ((S.offroad ? 5.5 : 1.1) * Math.sin(S.time * 19) * Math.min(1, S.sp / 8))
+      + (S.shake || 0) * (Math.random() - 0.5) * 18;
+    const idleSway = S.fuel > 0 ? Math.sin(S.time * 2.7) * 0.25 : 0;
+    const angAcc = -22 * Math.sin(st.treeAng) - 2.1 * st.treeAngV + latForce + roadJitter + idleSway;
+    st.treeAngV += angAcc * dt;
+    st.treeAng = clamp(st.treeAng + st.treeAngV * dt, -1.25, 1.25);
+    if (Math.abs(st.treeAng) >= 1.24) st.treeAngV *= -0.35;
+
+    // natural twist around the elastic string from rapid swing changes + hard acceleration/braking
+    const twistAcc = -5.5 * st.treeTwist - 1.5 * st.treeTwistV + st.treeAngV * 1.1 + (Math.abs(dv) > 8 ? dv * 0.08 : 0) + (keys.KeyZ ? 3.5 : 0);
+    st.treeTwistV += twistAcc * dt;
+    st.treeTwist += st.treeTwistV * dt;
+
+    // subtle vertical bounce on off-road bumps, braking/boost, and crashes
+    const bobForce = (S.offroad ? Math.sin(S.time * 24) * 18 * Math.min(1, S.sp / 8) : 0) - dv * 0.45;
+    st.treeBobV += (-70 * st.treeBob - 7.5 * st.treeBobV + bobForce) * dt;
+    st.treeBob = clamp(st.treeBob + st.treeBobV * dt, -6, 6);
+
+    drawOverlay();
   }
 
   function render(renderer, S) {
