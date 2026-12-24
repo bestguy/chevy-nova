@@ -1911,14 +1911,16 @@ function look(dt){
   for(const m of lensMats)m.emissive.setScalar(S.fuel>0?0.9:0);
   // the Nova's lamps: red at the back for tail, brake and turn; amber turn signals at the front; white reversing lamps
   if(LAMP.rev){
-    const run=S.fuel>0||S.mode==='title'?0.16:0, braking=S.mode==='play'&&(keys.ArrowDown||keys.KeyS||pad.brk>0.1)&&S.v>-0.3, rev=S.mode==='play'&&S.fuel>0&&S.v<-0.3;
+    const run=(S.fuel>0||S.mode==='title')?lerp(0.2,0.62,n):0, braking=S.mode==='play'&&(keys.ArrowDown||keys.KeyS||pad.brk>0.1)&&S.v>-0.3, rev=S.mode==='play'&&S.fuel>0&&S.v<-0.3;
     for(const sd of[1,-1]){
       const flashing=S.haz||S.sig===sd, on=S.haz?S.hazOn:S.sig===sd&&S.sigOn;
-      const t=flashing?(on?1:run*0.3):braking?1:run;LAMP.tail[sd].emissive.setRGB(t,t*0.06,t*0.03);tailLight[sd].intensity=t*lerp(14,80,n);   // red does it all at the back: tail, brake, and the flashing side's turn signal
-      const f=on?1:flashing?0:run*0.9;LAMP.front[sd].emissive.setRGB(f,f*0.5,f*0.04);sigLight[sd].intensity=f*lerp(10,45,n);       // parking light when idle, full flash when signalling
+      const hi=flashing?on:braking;
+      const t=flashing?(on?1.15:run*0.22):braking?1.15:run;
+      LAMP.tail[sd].emissive.setRGB(t,t*(hi?0.14:0.08),t*(hi?0.06:0.035));tailLight[sd].intensity=t*lerp(14,82,n);   // red does it all at the back: glowing tail at night, brighter brake & turn signal
+      const f=on?1.1:flashing?0:Math.min(0.45,run*0.75);LAMP.front[sd].emissive.setRGB(f,f*0.5,f*0.04);sigLight[sd].intensity=f*lerp(10,45,n);       // parking light when idle, full flash when signalling
     }
     LAMP.rev.emissive.setScalar(rev?1:0);revLight.intensity=rev?lerp(5,26,n):0;
-    const sm=S.haz?(S.hazOn?1:0):run*1.3;LAMP.side.emissive.setRGB(sm,sm*0.06,sm*0.03);          // rear wing markers join in with the hazards
+    const sm=S.haz?(S.hazOn?1.1:0):Math.min(0.75,run*1.1);LAMP.side.emissive.setRGB(sm,sm*0.08,sm*0.035);          // rear wing markers join in with the hazards
   }
 
   const fx=Math.sin(S.h),fz=Math.cos(S.h);
