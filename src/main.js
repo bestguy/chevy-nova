@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { createMirror } from './mirror.js';
 
 // ───────────────────────── constants & helpers
 function mulberry(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
@@ -70,6 +71,7 @@ function canvasTex(w,h,draw){
 const canvas=$('c');
 const renderer=new THREE.WebGLRenderer({canvas,antialias:false});
 renderer.setPixelRatio(1);
+renderer.autoClear=false;
 const scene=new THREE.Scene();
 scene.fog=new THREE.Fog(0xd98a5a,90,1900);
 const camera=new THREE.PerspectiveCamera(62,1,1,3200);
@@ -99,12 +101,13 @@ function resizeSign(s){
   if(signEl.width===w&&signEl.height===h)return;
   signEl.width=w;signEl.height=h;signDirty=true;
 }
+let mirror=null;
 function resize(){
   const s=Math.max(1,innerHeight/LINES);                    // stretch factor to fill the window (hard pixel edges)
   renderer.setSize(Math.round(innerWidth/s),Math.round(innerHeight/s),false);
   ps1Grid.value.set(220,165).multiplyScalar(LINES/300);     // keep the vertex wobble the same size in screen pixels
   camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
-  resizeDash(s);resizeSign(s);
+  resizeDash(s);resizeSign(s);if(mirror)mirror.resize(s);
 }
 addEventListener('resize',resize);resize();
 
@@ -113,6 +116,8 @@ const sun=new THREE.DirectionalLight(0xffffff,1);scene.add(sun);scene.add(sun.ta
 
 // sky dome
 const skyU={top:{value:C(0)},hor:{value:C(0)},sunDir:{value:new THREE.Vector3()},sunCol:{value:C(0xffb060)},night:{value:0},moonDir:{value:new THREE.Vector3(0.45,0.5,-0.74).normalize()}};
+mirror=createMirror($('mirror'),skyU);
+mirror.resize(Math.max(1,innerHeight/LINES));
 const sky=new THREE.Mesh(new THREE.SphereGeometry(2600,24,12),new THREE.ShaderMaterial({
   uniforms:skyU,side:THREE.BackSide,depthWrite:false,fog:false,
   vertexShader:`varying vec3 vDir;void main(){vDir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
@@ -787,7 +792,7 @@ function buildWorld(data){
   }
 
   worldC.add(worldMat);for(const k in bldC)bldC[k].add(bldMats[k]);walkC.add(layer(1));roadC.add(layer(2));dashC.add(layer(3));bulbC.add(bulbMat);glowC.add(glowMat);
-  $('credit').textContent=data.attribution;
+  $('credit').innerHTML='Map: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">\u00A9 OpenStreetMap</a> \u00B7 <a href="https://esa-worldcover.org" target="_blank" rel="noopener">ESA WorldCover</a> \u00B7 AWS Terrain';
 }
 
 // a random spot along a real street, some distance from the car: mostly in the gutter / on the verge, sometimes in the lane
@@ -1289,6 +1294,7 @@ function novaHorn(on){                                   // the Nova's own horn:
 const TSPEED=[0,9,11,13,15,22];              // cruising speed (m/s) by road class
 const tSaid={};                             // when each traffic one-liner was last used
 function stepTraffic(dt){
+  S.tailNear=false;
   if(!trafficReady)return;
   let spawned=0;
   if(S.bang){                                                  // a backfire makes everyone nearby jump
@@ -1355,10 +1361,11 @@ function stepTraffic(dt){
     }
     // behind the Nova: its smoke makes following drivers weave, a forgotten blinker gets honked at
     const pfx=Math.sin(S.h),pfz=Math.cos(S.h),back=-((c.x-S.x)*pfx+(c.z-S.z)*pfz),behind=back>3&&back<24&&Math.abs((c.x-S.x)*pfz-(c.z-S.z)*pfx)<3.5&&fx*pfx+fz*pfz>0.5;
+    if(behind&&back<18)S.tailNear=true;
     c.smoke=behind&&S.thr&&S.fuel>0?c.smoke+dt*(S.fuel<12?2:1):Math.max(0,c.smoke-dt);
     if(c.smoke>1.5){c.weaveT=1.5;if(S.mode==='play'&&!(S.time-tSaid.smoke<30)){tSaid.smoke=S.time;toast(pick(['Sorry about the smoke.','They can\u2019t see a thing back there.','Fogging the mosquitoes, officer.']),1.8)}}
     if(c.weaveT>0){c.weaveT-=dt;dodgeT+=Math.sin(S.time*4+c.slot)*1.7;want*=0.75}
-    if(behind&&S.sigStuck>0&&S.sigAge>4){c.honkT-=dt;if(c.honkT<=0){c.honkT=2.5+Math.random()*3;honk(dP);if(S.mode==='play'&&!(S.time-tSaid.blink<20)){tSaid.blink=S.time;toast(pick(['That honk was about your blinker.','Yes, yes, the blinker.']),1.8)}}}
+    if(behind&&S.sigStuck>0&&S.sigAge>4){c.honkT-=dt;if(c.honkT<=0){c.honkT=2.5+Math.random()*3;honk(dP);mirror.react('tail',0.9);if(S.mode==='play'&&!(S.time-tSaid.blink<20)){tSaid.blink=S.time;toast(pick(['That honk was about your blinker.','Yes, yes, the blinker.']),1.8)}}}
     // tourists stop dead to look at something; buses stop at the kerb and then pull out blind
     if(c.tourist){
       if(c.gawkT>0){c.gawkT-=dt;want=0}
@@ -1379,7 +1386,7 @@ function stepTraffic(dt){
     c.v+=clamp(want-c.v,-(8+c.nerve*7)*dt,(kind==='moped'?5:3.2)*dt);if(c.v<0)c.v=0;
     // stuck behind another car for a while (crude intersections do that): squeeze through. Stuck behind the Nova: lean on the horn.
     if(c.v<0.6&&c.stun<=0&&!parked){c.wait+=dt;if(!blockedByPlayer&&c.wait>3){c.ghost=1.6;c.wait=0}}else c.wait=0;
-    if(blockedByPlayer&&c.v<2){c.honkT-=dt;if(c.honkT<=0){c.honkT=1.5+Math.random()*2.5;honk(dP)}}
+    if(blockedByPlayer&&c.v<2){c.honkT-=dt;if(c.honkT<=0){c.honkT=1.5+Math.random()*2.5;honk(dP);mirror.react('tail',0.9)}}
     // advance along the rail, hopping to the next edge at each node
     c.s+=c.v*dt;
     while(c.s>=c.e.len){
@@ -1409,6 +1416,7 @@ function stepTraffic(dt){
         c.v*=0.3;
         if(closing>2.5&&c.hitT<=0){
           c.hitT=0.7;c.stun=0.6+Math.random()*0.9;S.shake=Math.min(0.7,closing*0.05);bang(Math.min(0.5,0.15+closing*0.02),0.2);honk(0);
+          mirror.react('crash',1.1);
           const lost=spillBottles(closing,pSp);
           if(S.mode==='play'){
             if(closing>6)S.fuel=Math.max(0,S.fuel-1.5);
@@ -1713,6 +1721,7 @@ function step(dt){
       const lost=spillBottles(impact,sp);
       if(sp>7||lost){
         S.shake=Math.max(S.shake,Math.min(0.65,0.2+impact*0.03));bang(Math.min(0.5,0.18+impact*0.02),0.18);
+        mirror.react('crash',1.1);
         if(S.mode==='play'){
           if(sp>7)S.fuel=Math.max(0,S.fuel-1.5);
           if(lost)toast('-'+lost+(lost===1?' bottle':' bottles')+' (-'+money(lost*0.05)+')  '+pick(['Glass everywhere.','There goes the gas money.','Back seat yard sale.','That\u2019s not refundable.']),2.0);
@@ -1749,7 +1758,7 @@ function step(dt){
       const pct=Math.min(70*dt,100-S.fuel,S.cash/PCT_COST);
       if(pct>0.001){
         S.fuel+=pct;S.cash=Math.max(0,S.cash-pct*PCT_COST);S.pump.spent+=pct*PCT_COST;S.pump.pct+=pct;
-        if(!(S.time-S.said.pump<0.25)){S.said.pump=S.time;blip(300+S.pump.pct*8,360+S.pump.pct*8)}
+        if(!(S.time-S.said.pump<0.25)){S.said.pump=S.time;blip(300+S.pump.pct*8,360+S.pump.pct*8);mirror.react('happy',0.7)}
       }else if(!S.pump.told&&S.pump.spent<0.005&&S.fuel<99){S.pump.told=1;toast(pick(['No empties, no gas.','Cash only. You have lint.','The pump wants nickels.']))}
     }else if(S.pump){
       const where=S.pump.name&&S.pump.name!=='GAS'?' at '+S.pump.name:'';
@@ -1777,14 +1786,14 @@ function step(dt){
   for(const c of cans){
     if(c.userData.k!==2){c.rotation.y+=dt*2.5;c.position.y=c.userData.y+Math.sin(S.time*3+c.position.x)*0.2}     // bottles float and spin; the trash can just stands there
     const d=Math.hypot(c.position.x-S.x,c.position.z-S.z);
-    if(S.mode==='play'&&d<4.2){const L=LOOT[c.userData.k];S.cash+=L.cents/100;S.cansFound+=L.cents/5;blip(500+L.cents*3,800+L.cents*4);toast('+'+L.cents+'\u00A2  '+L.name,1.2);placeCan(c,150)}
+    if(S.mode==='play'&&d<4.2){const L=LOOT[c.userData.k];S.cash+=L.cents/100;S.cansFound+=L.cents/5;blip(500+L.cents*3,800+L.cents*4);mirror.react('happy',1.2);toast('+'+L.cents+'\u00A2  '+L.name,1.2);placeCan(c,150)}
     else if(d>650)placeCan(c,150);
   }
 
   for(const c of gasCans){
     c.rotation.y+=dt*2.5;c.position.y=c.userData.y+Math.sin(S.time*3+c.position.x)*0.3;
     const d=Math.hypot(c.position.x-S.x,c.position.z-S.z);
-    if(S.mode==='play'&&d<3.6){S.fuel=Math.min(100,S.fuel+GAS_CAN_PCT);blip(660,990);toast('+1 gas can',1.1);placeGas(c,150)}
+    if(S.mode==='play'&&d<3.6){S.fuel=Math.min(100,S.fuel+GAS_CAN_PCT);blip(660,990);mirror.react('happy',1.3);toast('+1 gas can',1.1);placeGas(c,150)}
     else if(d>650)placeGas(c,150);
   }
 
@@ -1860,7 +1869,7 @@ function step(dt){
     S.backfire-=dt*(thr?1:0.3)*(sputter?4:1);
     if(S.backfire<0&&S.mode==='play'){
       S.backfire=rr(5,13);for(let i=0;i<12;i++)puff(rr(1.0,1.9),rr(0.05,0.18),rr(2,7));
-      bang(0.55,0.3);S.shake=0.35;S.v+=1.5;S.genT=0.8;S.bang=true;
+      bang(0.55,0.3);S.shake=0.35;S.v+=1.5;S.genT=0.8;S.bang=true;mirror.react('crash',0.55);
       if(R()<0.4)toast(pick(['*BANG*','She does that.','That smell is normal.','8 MPG. Downhill.','Nova. No va.']),1.5);
     }
   }
@@ -2047,8 +2056,10 @@ function hud(dt){
 let last=0;
 function frame(now){
   const dt=clamp((now-last)/1000,0,0.05);last=now;
-  if(G){pollPad(now);step(dt);look(dt);hud(dt)}
+  if(G){pollPad(now);step(dt);look(dt);hud(dt);mirror.update(dt,S,keys,smooth(0.3,0.85,S.tod),S.tailNear)}
+  renderer.clear();
   renderer.render(scene,camera);
+  if(G)mirror.render(renderer,S);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -2057,7 +2068,7 @@ fetch('data/honolulu.json').then(r=>r.json()).then(data=>{
   buildWorld(data);findStart();reset();S.mode='title';
   initTraffic().then(resetTraffic).catch(e=>console.error('traffic failed to load',e));
   $('ovGo').textContent='CLICK, press ENTER or gamepad START to drive';
-  window.__nova={S,keys,cls,pad,pollPad,start,car,camera,camPos,camLook,LAMP,step,tCars,tTypes,TE,TN,gasCans,cans,stations,barriers,H,roadAt,blds};   // handy for poking at it from the console
+  window.__nova={S,keys,cls,pad,pollPad,start,car,camera,camPos,camLook,LAMP,step,tCars,tTypes,TE,TN,gasCans,cans,stations,barriers,H,roadAt,blds,mirror};   // handy for poking at it from the console
   // dev hook: index.html#demo or #demo=tod,x,z,heading drives itself with no audio, for screenshots
   if(location.hash.startsWith('#demo')){
     const a=(location.hash.split('=')[1]||'').split(',').map(Number);

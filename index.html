@@ -10,8 +10,10 @@
   #dash{position:fixed;left:50%;bottom:0;transform:translateX(-50%);width:min(96vw,780px);aspect-ratio:540/120;height:auto;display:block;pointer-events:none;image-rendering:pixelated;filter:drop-shadow(0 -3px 0 rgba(0,0,0,.5))}
   /* Honolulu-style street blades: drawn onto a canvas at the 3D canvas's pixel pitch so even the pop-up animation matches */
   #street{position:absolute;left:50%;top:0;transform:translateX(-50%);width:min(96vw,800px);aspect-ratio:800/140;height:auto;display:block;pointer-events:none;image-rendering:pixelated}
-  #hud{position:fixed;top:0;left:0;right:0;display:flex;justify-content:flex-end;align-items:flex-start;padding:14px 18px;pointer-events:none;text-shadow:2px 2px 0 #000}
+  #hud{position:fixed;top:0;left:0;right:0;display:flex;justify-content:flex-start;align-items:flex-start;padding:14px 18px;pointer-events:none;text-shadow:2px 2px 0 #000}
   .panel{background:rgba(10,8,30,.72);border:3px solid #ffd23f;border-radius:6px;padding:4px 12px 6px}
+  #mirror{position:fixed;top:0;right:18px;width:min(372px,36vw);aspect-ratio:248/102;height:auto;display:block;pointer-events:none;image-rendering:pixelated;filter:drop-shadow(0 4px 0 rgba(0,0,0,.45));opacity:0;transition:opacity .25s}
+  #mirror.show{opacity:1}
   #cash{font-size:24px;text-align:center;color:#7dff6b;margin-top:2px;transition:color .15s}
   #cash.loss{color:#ff4a3a}
   #gasdir{font-size:13px;text-align:center;margin-top:2px;color:#9ff;white-space:nowrap}
@@ -26,18 +28,21 @@
   #logo{width:min(960px,72vw,92vh);height:auto;image-rendering:pixelated;margin-bottom:6px;filter:drop-shadow(6px 6px 0 rgba(0,0,0,.55))}
   #overlay p{font-size:18px;text-shadow:2px 2px 0 #000;margin:10px}
   #overlay .go{font-size:26px;color:#9ff;animation:blink 1s steps(2) infinite;margin-top:26px}
-  #credit{position:fixed;left:14px;top:12px;max-width:min(300px,26vw);font-size:11px;opacity:.6;text-shadow:1px 1px 0 #000;pointer-events:none;font-weight:400}
+  #credit{position:fixed;right:14px;bottom:8px;max-width:min(280px,26vw);text-align:right;font-size:10px;line-height:1.25;opacity:.65;text-shadow:1px 1px 0 #000;pointer-events:auto;font-weight:400;z-index:2}
+  #credit a{color:#cfe8ff;text-decoration:none}
+  #credit a:hover{text-decoration:underline}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 
 <div id="hud">
-  <canvas id="street" width="800" height="140"></canvas>
   <div class="panel" id="fuelP">
     <div id="cash">35&cent;</div>
     <div id="gasdir">GAS 57&cent;/GAL <span id="arrow">&#9650;</span> <span id="gasdist"></span></div>
   </div>
+  <canvas id="street" width="800" height="140"></canvas>
+  <canvas id="mirror" width="372" height="153"></canvas>
 </div>
 
 <!-- instrument panel, after the real mid-70s Nova dash (dash.png): fuel | strip speedometer + odometer + PRNDL | clock -->
