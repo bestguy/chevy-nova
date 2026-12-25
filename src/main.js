@@ -115,10 +115,10 @@ function resizeOv(s){
   if(ovEl.width===w&&ovEl.height===h)return;
   ovEl.width=ovTmp.width=w;ovEl.height=ovTmp.height=h;ovDirty=true;
 }
-const PAUSE_W=760, PAUSE_H=176, pauseEl=$('pauseCanvas'), pauseCtx=pauseEl.getContext('2d'), pauseTmp=document.createElement('canvas'), pauseTmpCtx=pauseTmp.getContext('2d',{willReadFrequently:true});
+const PAUSE_W=820, PAUSE_H=320, pauseEl=$('pauseCanvas'), pauseCtx=pauseEl.getContext('2d'), pauseTmp=document.createElement('canvas'), pauseTmpCtx=pauseTmp.getContext('2d',{willReadFrequently:true});
 let pauseDirty=true;
 function resizePause(s){
-  const cssW=Math.min(PAUSE_W,innerWidth*0.90), w=Math.max(1,Math.round(cssW/s)), h=Math.max(1,Math.round(cssW*PAUSE_H/PAUSE_W/s));
+  const cssW=Math.min(PAUSE_W,innerWidth*0.92), w=Math.max(1,Math.round(cssW/s)), h=Math.max(1,Math.round(cssW*PAUSE_H/PAUSE_W/s));
   if(pauseEl.width===w&&pauseEl.height===h)return;
   pauseEl.width=pauseTmp.width=w;pauseEl.height=pauseTmp.height=h;pauseDirty=true;
 }
@@ -1733,26 +1733,45 @@ function reset(){
   resetTraffic();clearSkids();clearSpill();
 }
 const keys={};
+let restartArmUntil=0;
+function requestRestart(){
+  if(S.mode==='pause'){restartArmUntil=0;togglePause();reset();toast('Fresh start. Same leak.');return}
+  if(S.mode!=='play')return;
+  const now=performance.now();
+  if(now<restartArmUntil){restartArmUntil=0;reset();toast('Fresh start. Same leak.')}
+  else{restartArmUntil=now+2200;toast('Press R / SELECT again to restart',2.0)}
+}
+function toggleMute(){
+  muted=!muted;music.muted=muted;if(sfx)sfx.gain.value=muted?0:1;
+  pauseDirty=true;
+  if(S.mode==='play')toast(muted?'Muted':'Sound on',1.2);
+}
 addEventListener('keydown',e=>{
   keys[e.code]=true;
   if(S.mode==='play'&&typeof actx!=='undefined'&&actx&&actx.state==='suspended'){actx.resume();music.play().catch(()=>{})}   // sound may be blocked if the game was started from a gamepad; any key wakes it
   if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();
-  if(e.code==='Enter'&&(S.mode==='title'||S.mode==='over'))start();
+  if((e.code==='Enter'||e.code==='Space')&&!e.repeat&&(S.mode==='title'||S.mode==='over'))start();
   else if((e.code==='Escape'||e.code==='KeyP'||(e.code==='Enter'&&S.mode==='pause'))&&!e.repeat)togglePause();
-  if(e.code==='KeyR'&&(S.mode==='play'||S.mode==='pause')){if(S.mode==='pause')togglePause();reset();toast('Fresh start. Same leak.')}
-  if(e.code==='KeyL'){LINES=LINES===300?450:LINES===450?600:300;resize();toast(LINES+' lines',1.2)}
+  if(e.code==='KeyR'&&!e.repeat)requestRestart();
+  if(e.code==='KeyL'&&!e.repeat){LINES=LINES===300?450:LINES===450?600:300;resize();toast(LINES+' lines',1.2)}
   if(e.code==='KeyF'&&!e.repeat)toggleHi();
-  if(e.code==='KeyM'){muted=!muted;music.muted=muted;if(sfx)sfx.gain.value=muted?0:1}
+  if(e.code==='KeyM'&&!e.repeat)toggleMute();
 });
 addEventListener('keyup',e=>keys[e.code]=false);
-// ───────────────────────── gamepad (any USB/Bluetooth pad the browser sees)
-// right trigger or A = gas, left trigger or B = brake/reverse, left stick or d-pad = steer, X = handbrake, either shoulder button = horn, Y = high beams, Start = drive / pause, Back/Select = fresh start
-const pad={thr:0,brk:0,st:0,hb:false,horn:false,prev:[],rT:0};
+function clearInput(){for(const k in keys)keys[k]=false;touch.thr=touch.brk=touch.st=0;touch.hb=touch.horn=false}
+addEventListener('blur',()=>{clearInput();if(S.mode==='play')togglePause()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){clearInput();if(S.mode==='play')togglePause()}});
+// ───────────────────────── unified input (keyboard + gamepad + touch)
+// Gamepad: RT or A = gas, LT or B = brake/rev, Stick or D-Pad = steer, X = handbrake (Mute when paused),
+//          LB / RB / L3 = horn, Y = high beams, Start = drive / pause, Back/Select = restart (double-tap or while paused), R3 = secret rocket
+const pad={thr:0,brk:0,st:0,hb:false,horn:false,boost:false,prev:[],rT:0};
+const touch={thr:0,brk:0,st:0,hb:false,horn:false};
+const inp={thr:0,brk:0,st:0,hb:false,horn:false,boost:false};
 function toggleHi(){if(S.mode!=='play')return;S.hi=!S.hi;S.hiAge=0;tick(S.hi?900:600);if(S.hi)S.flashEv=true}      // every switch to high beam is a flash at whoever is ahead
 function togglePause(){
   if(S.mode==='play'){
     S.mode='pause';
-    drawPause();
+    pauseDirty=true;drawPause();
     $('pause').classList.add('show');
     if(actx){engGain.gain.value=0;squealGain.gain.value=0;novaHorn(false)}
     music.pause();
@@ -1764,20 +1783,35 @@ function togglePause(){
   }
 }
 function pollPad(now){
-  pad.thr=pad.brk=pad.st=0;pad.hb=pad.horn=false;
+  pad.thr=pad.brk=pad.st=0;pad.hb=pad.horn=pad.boost=false;
   const g=navigator.getGamepads?[...navigator.getGamepads()].find(p=>p&&p.connected):null;
   if(!g){pad.prev=[];return}
   const b=i=>{const x=g.buttons[i];return x?Math.max(x.value||0,x.pressed?1:0):0}, hit=i=>b(i)>0.5&&!pad.prev[i];
   const std=g.mapping==='standard', ax=g.axes[0]||0, dz=Math.abs(ax)<0.15?0:Math.sign(ax)*Math.pow((Math.abs(ax)-0.15)/0.85,1.5);   // dead zone, then a soft curve so small stick movements are small corrections
   pad.st=clamp(-dz+(std?b(14)-b(15):0),-1,1);
-  pad.thr=Math.max(b(0),std?b(7):0);pad.brk=Math.max(b(1),std?b(6):0);pad.hb=b(2)>0.5;pad.horn=b(4)>0.5||b(5)>0.5;if(hit(3))toggleHi();
+  pad.thr=Math.max(b(0),std?b(7):0);pad.brk=Math.max(b(1),std?b(6):0);pad.hb=b(2)>0.5;
+  pad.horn=b(4)>0.5||b(5)>0.5||(std&&b(10)>0.5);                                          // LB, RB, or L3 click
+  pad.boost=std&&b(11)>0.5;                                                                // secret R3 rocket boost
+  if(hit(3))toggleHi();
   if((hit(9)||hit(0))&&(S.mode==='title'||S.mode==='over'))start();
   else if(hit(9)&&(S.mode==='play'||S.mode==='pause'))togglePause();
   else if(hit(0)&&S.mode==='pause')togglePause();
-  else if(hit(8)&&(S.mode==='play'||S.mode==='pause')){if(S.mode==='pause')togglePause();reset();toast('Fresh start. Same leak.')}
+  else if(hit(2)&&S.mode==='pause')toggleMute();
+  else if(hit(8)&&(S.mode==='play'||S.mode==='pause'))requestRestart();
   pad.prev=g.buttons.map((x,i)=>b(i)>0.5);
   const a=g.vibrationActuator, buzz=S.mode==='play'?Math.max(S.skid*0.5,S.shake||0):0;                                         // rumble in a skid or a crash, where the pad has motors
   if(a&&a.playEffect&&buzz>0.15&&now-pad.rT>90){pad.rT=now;try{const q=a.playEffect('dual-rumble',{duration:120,strongMagnitude:Math.min(1,(S.shake||0)*1.4),weakMagnitude:Math.min(1,buzz)});if(q&&q.catch)q.catch(()=>{})}catch(e){}}
+}
+function readInput(now){
+  pollPad(now);
+  const kThr=(keys.ArrowUp||keys.KeyW)?1:0, kBrk=(keys.ArrowDown||keys.KeyS)?1:0;
+  const kSt=((keys.ArrowLeft||keys.KeyA)?1:0)-((keys.ArrowRight||keys.KeyD)?1:0);
+  inp.thr=Math.max(kThr,pad.thr,touch.thr);
+  inp.brk=Math.max(kBrk,pad.brk,touch.brk);
+  inp.st=clamp(kSt+pad.st+touch.st,-1,1);
+  inp.hb=!!(keys.Space||pad.hb||touch.hb);
+  inp.horn=!!(keys.KeyH||pad.horn||touch.horn);
+  inp.boost=!!(keys.KeyZ||pad.boost);
 }
 addEventListener('gamepadconnected',()=>toast('Gamepad connected',1.5));
 $('overlay').addEventListener('click',()=>{if(S.mode==='title'||S.mode==='over')start()});
@@ -1864,9 +1898,14 @@ function drawPause(){
   const w=pauseEl.width, h=pauseEl.height;
   if(!w||!h)return;
   pauseCtx.clearRect(0,0,w,h);
+  const muteLabel=muted?'MUTE: M / X  (MUTED)':'MUTE: M / X';
   drawPixRows(pauseCtx,pauseTmp,pauseTmpCtx,PAUSE_W,PAUSE_H,[
-    {ln:'PAUSED',y:62,sz:86,cTop:'#fff082',cBot:'#ff9224',outW:10,shX:5,shY:6,shCol:'#5a1040'},
-    {ln:'Press START, ESC, P or CLICK to resume',y:140,sz:30,cTop:'#d4ffff',cBot:'#48ccf8',outW:6.5,maxW:PAUSE_W-32},
+    {ln:'PAUSED',y:52,sz:84,cTop:'#fff082',cBot:'#ff9224',outW:10,shX:5,shY:6,shCol:'#5a1040'},
+    {ln:'START / ESC / CLICK to resume',y:118,sz:30,cTop:'#d4ffff',cBot:'#48ccf8',outW:6.5,maxW:PAUSE_W-32},
+    {ln:'DRIVE: WASD / ARROWS  \u00B7  RT / LT / STICK',y:176,sz:24,cTop:'#dcff78',cBot:'#3fe054',outW:5.5,maxW:PAUSE_W-36},
+    {ln:'HANDBRAKE: SPACE / X  \u00B7  HORN: H / LB / RB / L3',y:212,sz:24,cTop:'#dcff78',cBot:'#3fe054',outW:5.5,maxW:PAUSE_W-36},
+    {ln:'HIGH BEAMS: F / Y  \u00B7  '+muteLabel,y:248,sz:24,cTop:'#dcff78',cBot:'#3fe054',outW:5.5,maxW:PAUSE_W-36},
+    {ln:'RESTART: R / SELECT',y:284,sz:24,cTop:'#ffe882',cBot:'#ff9a38',outW:5.5,maxW:PAUSE_W-36},
   ],1);
 }
 
@@ -2064,12 +2103,9 @@ const VMAX=36, ACC=8;
 function step(dt){
   S.time+=dt;S.tod=Math.min(1,S.tod+dt/150);
   let thr=0,brk=0,st=0;
-  if(S.mode==='play'){
-    thr=Math.max((keys.ArrowUp||keys.KeyW)?1:0,pad.thr);brk=Math.max((keys.ArrowDown||keys.KeyS)?1:0,pad.brk);
-    st=clamp(((keys.ArrowLeft||keys.KeyA)?1:0)-((keys.ArrowRight||keys.KeyD)?1:0)+pad.st,-1,1);
-  }
-  const hb=(keys.Space||pad.hb)&&S.mode==='play';
-  const horn=S.mode==='play'&&!!(keys.KeyH||pad.horn);                // the horn runs off the battery, so it still works on an empty tank
+  if(S.mode==='play'){thr=inp.thr;brk=inp.brk;st=inp.st}
+  const hb=inp.hb&&S.mode==='play';
+  const horn=S.mode==='play'&&inp.horn;                              // the horn runs off the battery, so it still works on an empty tank
   if(horn){if(!S.horn)S.hornT=0;S.hornT-=dt;if(S.hornT<=0){S.hornT=0.7;S.hornEv=true}}   // leaning on it keeps asking
   S.horn=horn;novaHorn(horn);if(S.hi)S.hiAge+=dt;
   const running=S.fuel>0||S.mode==='title';
@@ -2083,8 +2119,8 @@ function step(dt){
   const bank=clamp((H(S.x+fz*0.9,S.z-fx*0.9)-H(S.x-fz*0.9,S.z+fx*0.9))/1.8,-1,1);
 
   if(thr)S.v+=ACC*thr*Math.max(0,1-S.v/vmax)*dt;
-  // debug: Z is a rocket. No fuel used, ignores the top speed (up to about 135 mph), works on an empty tank.
-  if(keys.KeyZ&&S.mode==='play'){S.v=Math.min(60,S.v+26*dt);S.shake=Math.max(S.shake,0.12);if(Math.random()<0.6)puff(rr(0.9,1.5),rr(0.85,1),6)}
+  // secret rocket (Z or gamepad R3): no fuel used, ignores top speed (up to ~135 mph), works on an empty tank
+  if(inp.boost&&S.mode==='play'){S.v=Math.min(60,S.v+26*dt);S.shake=Math.max(S.shake,0.12);if(Math.random()<0.6)puff(rr(0.9,1.5),rr(0.85,1),6)}
   if(brk){if(S.v>0.5)S.v-=24*brk*dt;else S.v=Math.max(-9,S.v-7*brk*dt)}
   if(hb)S.v-=Math.sign(S.v)*Math.min(Math.abs(S.v),14*dt);
   S.v-=9.8*0.8*slope*dt;                                             // gravity: the Nova does not love hills
@@ -2325,7 +2361,7 @@ function look(dt){
   for(const m of lensMats)m.emissive.setScalar(S.fuel>0?0.9:0);
   // the Nova's lamps: red at the back for tail, brake and turn; amber turn signals at the front; white reversing lamps
   if(LAMP.rev){
-    const run=(S.fuel>0||S.mode==='title')?lerp(0.2,0.62,n):0, braking=S.mode==='play'&&(keys.ArrowDown||keys.KeyS||pad.brk>0.1)&&S.v>-0.3, rev=S.mode==='play'&&S.fuel>0&&S.v<-0.3;
+    const run=(S.fuel>0||S.mode==='title')?lerp(0.2,0.62,n):0, braking=S.mode==='play'&&inp.brk>0.1&&S.v>-0.3, rev=S.mode==='play'&&S.fuel>0&&S.v<-0.3;
     for(const sd of[1,-1]){
       const flashing=S.haz||S.sig===sd, on=S.haz?S.hazOn:S.sig===sd&&S.sigOn;
       const hi=flashing?on:braking;
@@ -2558,7 +2594,7 @@ function hud(dt){
 let last=0;
 function frame(now){
   const dt=clamp((now-last)/1000,0,0.05);last=now;
-  if(G){pollPad(now);if(S.mode!=='pause'){step(dt);look(dt);hud(dt);mirror.update(dt,S,keys,smooth(0.3,0.85,S.tod),S.tailNear)}else if(pauseDirty)drawPause()}
+  if(G){readInput(now);if(S.mode!=='pause'){step(dt);look(dt);hud(dt);mirror.update(dt,S,inp,smooth(0.3,0.85,S.tod),S.tailNear)}else if(pauseDirty)drawPause()}
   if(S.mode==='load'||S.mode==='title'||S.mode==='over')drawOverlayText(now);
   renderer.clear();
   renderer.render(scene,camera);
@@ -2571,7 +2607,7 @@ fetch('data/honolulu.json').then(r=>r.json()).then(data=>{
   buildWorld(data);findStart();reset();S.mode='title';
   initTraffic().then(resetTraffic).catch(e=>console.error('traffic failed to load',e));
   setOverlay(undefined,undefined,'Press ENTER or START to drive');
-  window.__nova={S,keys,cls,pad,pollPad,start,car,camera,camPos,camLook,LAMP,step,tCars,tTypes,TE,TN,gasCans,cans,stations,barriers,H,roadAt,blds,mirror};   // handy for poking at it from the console
+  window.__nova={S,keys,cls,pad,touch,inp,pollPad,start,car,camera,camPos,camLook,LAMP,step,tCars,tTypes,TE,TN,gasCans,cans,stations,barriers,H,roadAt,blds,mirror};   // handy for poking at it from the console
   // dev hook: index.html#demo or #demo=tod,x,z,heading drives itself with no audio, for screenshots
   if(location.hash.startsWith('#demo')){
     const a=(location.hash.split('=')[1]||'').split(',').map(Number);

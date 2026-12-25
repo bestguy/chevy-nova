@@ -592,7 +592,7 @@ export function createMirror(mirrorEl, skyU) {
     }
   }
 
-  function update(dt, S, keys, night, tailNear) {
+  function update(dt, S, inp, night, tailNear) {
     const show = S.mode === 'play' || S.mode === 'pause' || S.mode === 'over';
     mirrorEl.classList.toggle('show', show);
     if (!show) return;
@@ -616,14 +616,14 @@ export function createMirror(mirrorEl, skyU) {
     if (st.reactKind === 'crash') mood = 'crash';
     else if (S.fuel <= 0) mood = 'sad';
     else if (st.reactKind === 'happy') mood = 'happy';
-    else if (S.skid > 0.45 || keys.KeyZ || S.sp > 30) mood = 'stoked';
+    else if (S.skid > 0.45 || inp.boost || S.sp > 30) mood = 'stoked';
     else if (S.fuel < 15 || S.warn.TEMP) mood = 'worried';
 
     // physics-driven head motion (lateral lean, corner gaze, bumps, braking nod, boost kickback)
     const k6 = 1 - Math.exp(-6 * dt), k10 = 1 - Math.exp(-10 * dt);
     const targetYaw = clamp(-S.steer * 0.26 - S.yawV * 0.08, -0.34, 0.34);
     const targetRoll = clamp((S.roll || 0) * 1.15 - S.steer * 0.08 + st.headJoltZ, -0.32, 0.32);
-    const targetPitch = clamp((keys.KeyZ ? -0.18 : 0) + (S.pitch || 0) * 1.8 + (mood === 'worried' ? 0.08 : 0), -0.22, 0.24);
+    const targetPitch = clamp((inp.boost ? -0.18 : 0) + (S.pitch || 0) * 1.8 + (mood === 'worried' ? 0.08 : 0), -0.22, 0.24);
     const bump = (S.offroad ? Math.sin(S.time * 24) * 0.055 : Math.sin(S.time * 13) * 0.015) * Math.min(1, S.sp / 8)
       + (S.fuel > 0 ? Math.sin(S.time * 38) * 0.006 : 0)
       + (S.shake || 0) * (Math.random() - 0.5) * 0.25;
@@ -716,7 +716,7 @@ export function createMirror(mirrorEl, skyU) {
     if (Math.abs(st.treeAng) >= 1.24) st.treeAngV *= -0.35;
 
     // natural twist around the elastic string from rapid swing changes + hard acceleration/braking
-    const twistAcc = -5.5 * st.treeTwist - 1.5 * st.treeTwistV + st.treeAngV * 1.1 + (Math.abs(dv) > 8 ? dv * 0.08 : 0) + (keys.KeyZ ? 3.5 : 0);
+    const twistAcc = -5.5 * st.treeTwist - 1.5 * st.treeTwistV + st.treeAngV * 1.1 + (Math.abs(dv) > 8 ? dv * 0.08 : 0) + (inp.boost ? 3.5 : 0);
     st.treeTwistV += twistAcc * dt;
     st.treeTwist += st.treeTwistV * dt;
 
