@@ -830,7 +830,7 @@ const cans=[], spillPool=[];
   const both=g=>mergeGeometries([g,g.clone().rotateY(Math.PI)]);
   const STAR=new THREE.Shape([0,1,2,3,4,5,6,7,8,9].map(i=>{const a=i*Math.PI/5,r=i%2?0.02:0.05;return new THREE.Vector2(-Math.sin(a)*r,Math.cos(a)*r)}));
   const BOTTLE={glass:mergeGeometries([cylG(0.2,0.2,0.55,0),cylG(0.075,0.2,0.18,0.55),cylG(0.075,0.075,0.3,0.73)]),label:both(wrap(new THREE.CircleGeometry(1,14).scale(0.2,0.15,1),0.235,0.3)),band:both(wrap(new THREE.PlaneGeometry(0.37,0.075,6,1),0.246,0.3)),star:both(wrap(new THREE.ShapeGeometry(STAR),0.246,0.385)),cap:cylG(0.09,0.09,0.07,1.03)};
-  const bottles=spots=>{const out={};for(const k in BOTTLE)out[k]=mergeGeometries(spots.map(([x,y,z,tx,tz])=>BOTTLE[k].clone().rotateX(tx||0).rotateZ(tz||0).translate(x,y,z)));return out};
+  const bottles=(spots,sc=1)=>{const out={};for(const k in BOTTLE)out[k]=mergeGeometries(spots.map(([x,y,z,tx,tz,ry])=>{const g=BOTTLE[k].clone();if(sc!==1)g.scale(sc,sc,sc);return g.rotateY(ry||0).rotateX(tx||0).rotateZ(tz||0).translate(x,y,z)}));return out};
   const add=(grp,parts)=>{grp.add(new THREE.Mesh(parts.glass,glass),new THREE.Mesh(parts.label,label),new THREE.Mesh(parts.band,band),new THREE.Mesh(parts.star,star),new THREE.Mesh(parts.cap,cap))};
   const one=bottles([[0,-0.55,0]]);
   const six=bottles([0,1,2,3,4,5].map(i=>[(i%3-1)*0.45,-0.55,i<3?-0.23:0.23]));
@@ -838,15 +838,24 @@ const cans=[], spillPool=[];
   const carrier=mergeGeometries([new THREE.BoxGeometry(1.42,0.5,0.98).translate(0,-0.3,0),new THREE.BoxGeometry(1.42,0.95,0.05).translate(0,0.15,0),new THREE.BoxGeometry(0.6,0.12,0.09).translate(0,0.68,0)]);
   // the same oval badge printed on both long sides of the carrier
   const badge={label:both(new THREE.CircleGeometry(1,14).scale(0.42,0.19,1).translate(0,-0.3,0.495)),band:both(new THREE.PlaneGeometry(0.76,0.1).translate(0,-0.3,0.5)),star:both(new THREE.ShapeGeometry(STAR).scale(1.5,1.5,1).translate(0,-0.19,0.5))};
-  // galvanised trash can with the lid off, stuffed with empties
-  const drum=new THREE.CylinderGeometry(0.8,0.66,1.7,9,1,true), ribs=mergeGeometries([-0.3,0.35].map(y=>new THREE.CylinderGeometry(0.8+y*0.04,0.78+y*0.04,0.12,9).translate(0,y,0)));
-  const fill=new THREE.CylinderGeometry(0.76,0.76,0.05,9).translate(0,0.45,0);
-  const heap=bottles([[0,0.05,0,0.1,0.05],[0.36,-0.02,0.1,0.2,-0.5],[-0.34,0.0,0.14,0.25,0.5],[0.1,-0.03,0.38,0.55,0.05],[-0.05,-0.02,-0.36,-0.55,0.1],[0.33,0.02,-0.28,-0.4,-0.4],[-0.32,-0.04,-0.26,-0.35,0.45]]);
+  // shorter, ring-free galvanised trash can (base at y=0, rim at y=0.88) stuffed with a jumbled heap of empties inside the rim
+  const drum=new THREE.CylinderGeometry(0.43,0.35,0.88,10,1,true).translate(0,0.44,0);
+  const rim=new THREE.TorusGeometry(0.43,0.028,6,10).rotateX(Math.PI/2).translate(0,0.88,0);
+  const fill=new THREE.CylinderGeometry(0.39,0.39,0.04,10).translate(0,0.62,0);
+  const heap=bottles([
+    [ 0.02,0.62, 0.03, 0.08,-0.07,0.4],
+    [ 0.18,0.52, 0.09,-0.10, 0.24,1.9],
+    [-0.17,0.56, 0.13,-0.16,-0.22,3.1],
+    [-0.16,0.47,-0.15, 0.18,-0.15,5.0],
+    [ 0.15,0.58,-0.15, 0.22, 0.16,2.6],
+    [ 0.01,0.44,-0.19, 0.12, 0.06,4.2],
+    [-0.03,0.68, 0.14, 0.30, 0.12,0.9],
+  ],0.56);
   for(let n=0;n<30;n++){
     const g=new THREE.Group(), kinds=[new THREE.Group(),new THREE.Group(),new THREE.Group()];
     add(kinds[0],one);kinds[0].rotation.z=0.35;kinds[0].scale.setScalar(1.25);
     add(kinds[1],six);kinds[1].add(new THREE.Mesh(carrier,card),new THREE.Mesh(badge.label,label),new THREE.Mesh(badge.band,band),new THREE.Mesh(badge.star,star));
-    kinds[2].add(new THREE.Mesh(drum,steel),new THREE.Mesh(ribs,rib),new THREE.Mesh(fill,dark));add(kinds[2],heap);
+    kinds[2].add(new THREE.Mesh(drum,steel),new THREE.Mesh(rim,rib),new THREE.Mesh(fill,dark));add(kinds[2],heap);kinds[2].scale.setScalar(1.38);
     g.add(...kinds);g.userData.kinds=kinds;g.scale.setScalar(1.5);g.visible=false;scene.add(g);cans.push(g);
   }
   // pool of flying green bottles that erupt from the Nova on a crash (non-recoverable)
@@ -909,7 +918,7 @@ function clearSpill(){for(const b of spillPool){b.age=b.life=0;b.m.visible=false
 function placeCan(c,rMin){
   let r=Math.random(),k=0;while(k<LOOT.length-1&&r>LOOT[k].p){r-=LOOT[k].p;k++}
   const p=roadPoint(S.x,S.z,rMin,480,k===2?'side':undefined);                 // trash cans always stand at the side of the road
-  c.position.set(p.x,0,p.z);c.userData.y=H(p.x,p.z)+(k===2?1.3:1.9);c.visible=true;
+  c.position.set(p.x,0,p.z);c.userData.y=H(p.x,p.z)+(k===2?0.02:1.9);c.visible=true;
   c.userData.k=k;c.userData.kinds.forEach((m,i)=>m.visible=i===k);
   if(k===2){c.rotation.y=Math.random()*6.28;c.position.y=c.userData.y}
 }
@@ -1201,15 +1210,149 @@ function buildBus(){                                                            
   for(const sx of[-1.15,1.15])for(const sz of[3.5,-3.2])wheel(0.6,0.5,sx,sz);
   return g;
 }
-function buildTrolley(){                                                                   // open-sided tour trolley, full of sightseers
-  const {g,box,wheel,paint,glass,chrome,lens,red,m}=vparts(), wood=m('wood',0x8a6238), skin=m('skin',0xe0b090);
-  box(paint,2.3,0.9,6.6,0,1.05,0);box(paint,2.5,0.22,7.0,0,3.05,0);box(paint,2.3,1.3,0.9,0,2.1,2.85);
-  box(glass,2.0,0.8,0.1,0,2.3,3.31);
-  for(const sx of[-1.1,1.1])for(const sz of[-3.1,-1.5,0.1,1.7])box(wood,0.14,1.6,0.14,sx,2.25,sz);
-  for(const sz of[-2.4,-0.9,0.6]){box(wood,2.0,0.5,0.35,0,1.7,sz);for(const sx of[-0.6,0,0.6])box(sx?skin:m('hat',0xf2e6c4),0.34,0.36,0.34,sx,2.3,sz+0.25)}
-  box(chrome,2.4,0.3,0.25,0,0.55,3.4);box(chrome,2.4,0.3,0.25,0,0.55,-3.4);
-  for(const sx of[-0.85,0.85]){box(lens,0.36,0.36,0.1,sx,1.2,3.33);box(red,0.3,0.4,0.1,sx,1.2,-3.33)}
-  for(const sx of[-1.0,1.0])for(const sz of[2.2,-2.2])wheel(0.5,0.4,sx,sz);
+function buildTrolley(){                                                                   // Waikiki open-sided tour trolley, packed with expressive chibi sightseers
+  const {g,box,paint,glass,chrome,lens,red,amber,m}=vparts();
+  const add=(geo,mat,x=0,y=0,z=0,rx=0,ry=0,rz=0,sx=1,sy=1,sz=1)=>{
+    const o=new THREE.Mesh(geo,mat);o.position.set(x,y,z);if(rx||ry||rz)o.rotation.set(rx,ry,rz);if(sx!==1||sy!==1||sz!==1)o.scale.set(sx,sy,sz);g.add(o);return o;
+  };
+  const wood=m('wood',0x8c5628), woodDk=m('woodDk',0x5c3416), brass=m('brass',0xd9a838), cream=m('cream',0xf2ebd4);
+  const tire=m('tire',0x16161a), wall=m('wall',0xeae4d2), dark=m('dark',0x1c1e24), mapPaper=m('map',0xf5efdc);
+
+  // chunky retro tires with whitewalls & gleaming brass hubcaps
+  for(const sx of[-1.02,1.02])for(const sz of[2.1,-2.1]){
+    add(new THREE.CylinderGeometry(0.52,0.52,0.42,10),tire,sx,0.52,sz,0,0,Math.PI/2);
+    add(new THREE.CylinderGeometry(0.36,0.36,0.44,10),wall,sx,0.52,sz,0,0,Math.PI/2);
+    add(new THREE.CylinderGeometry(0.22,0.22,0.46,8),brass,sx,0.52,sz,0,0,Math.PI/2);
+  }
+
+  // lower trolley hull: painted skirt + warm varnished teak wainscoting + brass trim rails
+  box(paint,2.32,0.72,6.7,0,0.92,0);
+  box(wood,2.38,0.34,5.4,0,1.22,-0.32);                                                    // side wood panelling
+  box(brass,2.42,0.07,6.72,0,1.40,0);                                                      // upper brass belt trim
+  box(brass,2.40,0.06,6.72,0,0.62,0);                                                      // lower brass sill trim
+  box(woodDk,2.16,0.12,6.4,0,1.24,-0.05);                                                  // slatted wooden floor
+  // front cab cowl, wooden-framed split windshield & front destination brow
+  box(paint,2.32,1.34,1.05,0,1.98,2.82);
+  box(wood,2.16,0.92,0.14,0,2.24,3.30);
+  box(glass,0.92,0.74,0.16,0.50,2.24,3.32);box(glass,0.92,0.74,0.16,-0.50,2.24,3.32);      // split windscreen
+  box(amber,1.42,0.24,0.10,0,2.86,3.36);                                                   // lit WAIKIKI header sign
+  // vintage brass bell on the front brow
+  add(new THREE.ConeGeometry(0.14,0.18,8),brass,0,3.18,3.44);
+  add(new THREE.SphereGeometry(0.06,6,5),brass,0,3.08,3.44);
+  // iconic two-tier Waikiki clerestory monitor roof + cream transom windows
+  box(paint,2.52,0.20,7.05,0,3.04,0.05);                                                   // main roof canopy
+  box(brass,2.56,0.06,7.10,0,2.94,0.05);                                                   // brass roof drip rail
+  box(paint,1.48,0.32,5.65,0,3.26,-0.05);                                                  // raised clerestory monitor
+  box(cream,1.52,0.14,5.30,0,3.24,-0.05);                                                  // clerestory transom panes
+  // turned wood/brass open-side stanchions & side safety rails
+  for(const sx of[-1.11,1.11]){
+    for(const sz of[-3.15,-1.65,-0.15,1.35]){
+      add(new THREE.CylinderGeometry(0.055,0.065,1.62,7),wood,sx,2.20,sz);
+      add(new THREE.CylinderGeometry(0.075,0.075,0.12,7),brass,sx,1.52,sz);
+      add(new THREE.CylinderGeometry(0.075,0.075,0.12,7),brass,sx,2.85,sz);
+    }
+    box(brass,0.05,0.05,4.6,sx,1.62,-0.90);                                                // side safety grab rail
+  }
+  // rear observation railing
+  for(const sx of[-0.75,0,0.75])add(new THREE.CylinderGeometry(0.04,0.04,0.78,6),brass,sx,1.64,-3.32);
+  box(brass,2.24,0.05,0.06,0,2.02,-3.32);
+  // chunky bumpers & glowing lamps (round headlights in brass bezels, red tail lamps, amber roof markers)
+  box(chrome,2.44,0.26,0.24,0,0.56,3.42);box(chrome,2.44,0.26,0.24,0,0.56,-3.44);
+  for(const sx of[-0.86,0.86]){
+    add(new THREE.CylinderGeometry(0.20,0.22,0.12,10),brass,sx,1.16,3.34,Math.PI/2,0,0);
+    add(new THREE.CylinderGeometry(0.16,0.16,0.06,10),lens,sx,1.16,3.39,Math.PI/2,0,0);
+    box(red,0.28,0.34,0.10,sx,1.16,-3.36);
+    box(amber,0.14,0.12,0.10,sx,2.94,3.52);
+    box(amber,0.14,0.12,0.10,sx,2.94,-3.44);
+  }
+
+  // wooden slatted passenger benches (seat + angled backrest) + driver steering wheel
+  for(const sz of[-2.45,-0.95,0.55]){
+    box(wood,2.02,0.12,0.44,0,1.56,sz+0.12);                                               // bench seat
+    add(new THREE.BoxGeometry(2.02,0.48,0.10),woodDk,0,1.82,sz-0.12,-0.16,0,0);            // angled backrest
+  }
+  // trolley driver up front (Aloha shirt, cap, gripping big vintage steering wheel)
+  const drvSkin=m('tSkin0',0xd98f55), drvShirt=m('tDrv',0x2a8c82), drvCap=m('tCap',0x1c2b4a);
+  add(new THREE.CylinderGeometry(0.035,0.04,0.68,6),dark,0.48,1.56,2.78,-0.45,0,0);        // steering column
+  add(new THREE.TorusGeometry(0.20,0.03,6,10),dark,0.48,1.86,2.62,1.1,0,0);                // steering wheel
+  add(new THREE.CylinderGeometry(0.20,0.19,0.50,8),drvShirt,0.48,1.84,2.14,0.08,0,0,1.1,1,0.82);
+  add(new THREE.IcosahedronGeometry(0.21,1),drvSkin,0.48,2.30,2.18);
+  add(new THREE.SphereGeometry(0.22,8,5,0,Math.PI*2,0,Math.PI*0.5),drvCap,0.48,2.35,2.16);
+  box(drvCap,0.28,0.05,0.18,0.48,2.38,2.34);                                               // driver cap brim
+  for(const ax of[-0.24,0.24])add(new THREE.CylinderGeometry(0.055,0.05,0.44,6),drvSkin,0.48+ax,1.92,2.40,1.25,0,-ax*0.4);
+
+  // chibi sightseers: varied outfits, skin tones, leis, sun hats, shades, camera & pointing/waving poses!
+  const skins=[0xf3b892,0xf69a88,0xe59d62,0xc67c48,0xf0be96,0x8c5634].map((c,i)=>m('pSk'+i,c));
+  const shirts=[0xe84a42,0x2eb8b0,0xf5c83c,0xe665a4,0x48b85a,0x3664b8,0xf07a28,0x7cd49c,0xd6486e].map((c,i)=>m('pSh'+i,c));
+  const hairs=[0x241914,0x704828,0xd9b24c,0xc45828,0xd8d6d0,0x1a1a22].map((c,i)=>m('pHr'+i,c));
+  const hats=[0xedd69a,0xf5f2e8,0x3a78c4,0xe8647c].map((c,i)=>m('pHt'+i,c));
+  const leiPink=m('leiP',0xff7eb6), leiYel=m('leiY',0xffe04a), shades=m('tShades',0x111218);
+
+  // [x, rowZ, skinIdx, shirtIdx, hairIdx, hatType, yaw, pose, lei]
+  // (+x is left side, -x is right/curb side; hatType: 0=none, 1=straw sun hat, 2=cap, 3=bucket hat, 4=visor; pose: 0=chill, 1=camera, 2=pointing, 3=waving, 4=map; lei: 0=none, 1=pink, 2=yellow)
+  const pax=[
+    [-0.68, 0.55, 1, 0, 2, 1, -0.45, 1, 1],                                                // front-right: sunburned tourist snapping photos out the curb side!
+    [ 0.02, 0.55, 0, 1, 0, 0,  0.10, 4, 0],                                                // front-mid: reading a folded Honolulu map
+    [ 0.68, 0.55, 2, 2, 1, 2,  0.40, 2, 2],                                                // front-left: pointing excitedly out the left!
+    [-0.68,-0.95, 3, 3, 5, 3, -0.32, 0, 2],                                                // mid-right: bucket hat + yellow lei
+    [ 0.00,-0.95, 4, 4, 3, 0, -0.18, 0, 0],                                                // mid-mid: ginger hair, taking in the breeze
+    [ 0.68,-0.95, 0, 5, 4, 1,  0.48, 1, 0],                                                // mid-left: silver-haired tourist with sun hat & camera!
+    [-0.65,-2.45, 5, 6, 5, 4, -0.25, 3, 1],                                                // back-right: waving cheerfully from the back row!
+    [ 0.02,-2.45, 1, 7, 1, 2,  0.12, 0, 0],                                                // back-mid: cap & shades
+    [ 0.66,-2.45, 2, 8, 0, 0,  0.35, 3, 2],                                                // back-left: waving with a yellow lei
+  ];
+  for(const [px,pz,sk,sh,hr,ht,yaw,pose,lei] of pax){
+    const pg=new THREE.Group();pg.position.set(px,1.62,pz+0.08);pg.rotation.y=yaw;
+    const pAdd=(geo,mat,x=0,y=0,z=0,rx=0,ry=0,rz=0,sx=1,sy=1,sz=1)=>{
+      const o=new THREE.Mesh(geo,mat);o.position.set(x,y,z);if(rx||ry||rz)o.rotation.set(rx,ry,rz);if(sx!==1||sy!==1||sz!==1)o.scale.set(sx,sy,sz);pg.add(o);return o;
+    };
+    const pSk=skins[sk], pSh=shirts[sh], pHr=hairs[hr];
+    // chunky seated torso + short-sleeve shoulders + legs on bench
+    pAdd(new THREE.CylinderGeometry(0.18,0.19,0.48,8),pSh,0,0.24,0,0,0,0,1.15,1,0.82);
+    pAdd(new THREE.BoxGeometry(0.36,0.14,0.34),m('tShrt',0x354860),0,0.02,0.12);
+    if(lei)pAdd(new THREE.TorusGeometry(0.17,0.045,5,9),lei===1?leiPink:leiYel,0,0.44,0.02,Math.PI/2+0.2,0,0);
+    // chibi head + dark sunglasses + hair / tourist hat
+    pAdd(new THREE.IcosahedronGeometry(0.21,1),pSk,0,0.68,0.02,0,0,0,0.96,1.03,0.96);
+    pAdd(new THREE.BoxGeometry(0.30,0.08,0.07),shades,0,0.69,0.20);
+    if(ht===1){                                                                            // wide straw sun hat + ribbon
+      pAdd(new THREE.CylinderGeometry(0.36,0.38,0.04,10),hats[0],0,0.83,0.02);
+      pAdd(new THREE.CylinderGeometry(0.18,0.22,0.14,9),hats[0],0,0.90,0.02);
+      pAdd(new THREE.CylinderGeometry(0.21,0.22,0.045,9),hats[3],0,0.86,0.02);
+    }else if(ht===2){                                                                      // baseball cap
+      pAdd(new THREE.SphereGeometry(0.22,8,5,0,Math.PI*2,0,Math.PI*0.52),hats[2],0,0.73,0.01);
+      pAdd(new THREE.BoxGeometry(0.26,0.04,0.18),hats[2],0,0.77,0.20);
+    }else if(ht===3){                                                                      // floppy bucket hat
+      pAdd(new THREE.CylinderGeometry(0.25,0.31,0.08,9),hats[1],0,0.80,0.02);
+      pAdd(new THREE.CylinderGeometry(0.18,0.22,0.13,9),hats[1],0,0.88,0.02);
+    }else if(ht===4){                                                                      // sun visor + hair puff
+      pAdd(new THREE.SphereGeometry(0.22,8,6,0,Math.PI*2,0,Math.PI*0.56),pHr,0,0.72,-0.01,-0.2,0,0);
+      pAdd(new THREE.BoxGeometry(0.28,0.04,0.16),hats[3],0,0.78,0.19);
+    }else{                                                                                 // bare hair cap
+      pAdd(new THREE.SphereGeometry(0.22,8,6,0,Math.PI*2,0,Math.PI*0.58),pHr,0,0.72,-0.02,-0.25,0,0);
+    }
+    // arms + tourist props!
+    for(const sx of[-1,1])pAdd(new THREE.SphereGeometry(0.095,6,5),pSh,sx*0.24,0.40,0.02);
+    if(pose===1){                                                                          // holding up a retro camera!
+      for(const sx of[-1,1])pAdd(new THREE.CylinderGeometry(0.05,0.045,0.34,6),pSk,sx*0.18,0.50,0.18,1.1,0,-sx*0.35);
+      pAdd(new THREE.BoxGeometry(0.22,0.14,0.12),dark,0,0.62,0.32);
+      pAdd(new THREE.CylinderGeometry(0.055,0.06,0.09,8),chrome,0,0.62,0.40,Math.PI/2,0,0);
+    }else if(pose===2){                                                                    // pointing excitedly out the side!
+      const side=px<0?-1:1;
+      pAdd(new THREE.CylinderGeometry(0.05,0.045,0.44,6),pSk,side*0.34,0.50,0.12,0.45,0,-side*1.05);
+      pAdd(new THREE.CylinderGeometry(0.05,0.045,0.32,6),pSk,-side*0.24,0.26,0.06,0.3,0,side*0.15);
+    }else if(pose===3){                                                                    // waving cheerfully up high!
+      const side=px<0?-1:1;
+      pAdd(new THREE.CylinderGeometry(0.05,0.045,0.44,6),pSk,side*0.28,0.66,0.04,0,0,-side*0.35);
+      pAdd(new THREE.SphereGeometry(0.06,6,5),pSk,side*0.36,0.88,0.04);
+      pAdd(new THREE.CylinderGeometry(0.05,0.045,0.32,6),pSk,-side*0.24,0.26,0.06,0.25,0,side*0.15);
+    }else if(pose===4){                                                                    // holding a folded tourist map!
+      for(const sx of[-1,1])pAdd(new THREE.CylinderGeometry(0.05,0.045,0.32,6),pSk,sx*0.20,0.36,0.18,1.25,0,-sx*0.2);
+      pAdd(new THREE.BoxGeometry(0.36,0.24,0.03),mapPaper,0,0.40,0.32,-0.45,0,0);
+    }else{
+      for(const sx of[-1,1])pAdd(new THREE.CylinderGeometry(0.05,0.045,0.32,6),pSk,sx*0.24,0.26,0.08,0.35,0,-sx*0.1);
+    }
+    g.add(pg);
+  }
   return g;
 }
 function buildMoped(){                                                                     // chunky vintage Honolulu scooter + rider in aloha shirt & shades, no helmet
