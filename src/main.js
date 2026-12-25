@@ -107,15 +107,27 @@ function resizeFuel(s){
   if(fuelEl.width===w&&fuelEl.height===h)return;
   fuelEl.width=fuelTmp.width=w;fuelEl.height=fuelTmp.height=h;
 }
+const OV_W=940, OV_H=286, ovEl=$('ovCanvas'), ovCtx=ovEl.getContext('2d'), ovTmp=document.createElement('canvas'), ovTmpCtx=ovTmp.getContext('2d',{willReadFrequently:true});
+const ovText={msg:'See how far Wayne can make it in Honolulu!',sub:'Grab gas cans and collect empties for gas money to fill up at gas stations.',go:'Loading Honolulu\u2026'};
+let ovDirty=true, ovBlink=true;
+function resizeOv(s){
+  const cssW=Math.min(OV_W,innerWidth*0.92), w=Math.max(1,Math.round(cssW/s)), h=Math.max(1,Math.round(cssW*OV_H/OV_W/s));
+  if(ovEl.width===w&&ovEl.height===h)return;
+  ovEl.width=ovTmp.width=w;ovEl.height=ovTmp.height=h;ovDirty=true;
+}
 let mirror=null;
 function resize(){
   const s=Math.max(1,innerHeight/LINES);                    // stretch factor to fill the window (hard pixel edges)
   renderer.setSize(Math.round(innerWidth/s),Math.round(innerHeight/s),false);
   ps1Grid.value.set(220,165).multiplyScalar(LINES/300);     // keep the vertex wobble the same size in screen pixels
   camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
-  resizeDash(s);resizeSign(s);resizeFuel(s);if(mirror)mirror.resize(s);
+  resizeDash(s);resizeSign(s);resizeFuel(s);resizeOv(s);if(mirror)mirror.resize(s);
 }
 addEventListener('resize',resize);resize();
+if(document.fonts){
+  if(document.fonts.load)document.fonts.load('400 35px "Luckiest Guy"').then(()=>{ovDirty=true});
+  if(document.fonts.ready)document.fonts.ready.then(()=>{ovDirty=true});
+}
 
 const hemi=new THREE.HemisphereLight(0xffffff,0x444444,1);scene.add(hemi);
 const sun=new THREE.DirectionalLight(0xffffff,1);scene.add(sun);scene.add(sun.target);
@@ -1764,12 +1776,98 @@ let toastT=0;
 function toast(t,d=2.6){$('toast').textContent=t;$('toast').classList.add('show');toastT=d}
 const best=()=>+(localStorage.getItem('novaBest')||0);
 
+function setOverlay(msg,sub,go){
+  if(msg!==undefined)ovText.msg=msg;
+  if(sub!==undefined)ovText.sub=sub;
+  if(go!==undefined)ovText.go=go;
+  ovDirty=true;
+}
+function drawOverlayText(now){
+  const blink=Math.floor(now/500)%2===0;
+  if(!ovDirty&&blink===ovBlink)return;
+  ovDirty=false;ovBlink=blink;
+  const w=ovEl.width, h=ovEl.height, g=ovCtx, t=ovTmpCtx;
+  if(!w||!h)return;
+  const sx=w/OV_W, sy=h/OV_H;
+  const FONT='"Luckiest Guy","Arial Black",Impact,sans-serif';
+  const wrap=(ctx,text,maxW)=>{
+    const words=text.split(' '), lines=[];let cur='';
+    for(const wd of words){
+      const next=cur?cur+' '+wd:wd;
+      if(cur&&ctx.measureText(next).width>maxW){lines.push(cur);cur=wd}
+      else cur=next;
+    }
+    if(cur)lines.push(cur);
+    return lines;
+  };
+  const stamp=(draw,alpha=1)=>{
+    t.clearRect(0,0,w,h);
+    t.save();t.scale(sx,sy);draw(t);t.restore();
+    const img=t.getImageData(0,0,w,h), d=img.data;
+    for(let i=3;i<d.length;i+=4){const a=d[i];d[i]=a<=64?0:a>=192?255:(a-64)<<1}
+    t.putImageData(img,0,0);
+    g.save();g.globalAlpha=alpha;g.imageSmoothingEnabled=false;g.drawImage(ovTmp,0,0);g.restore();
+  };
+
+  t.font='400 35px '+FONT;
+  if('letterSpacing' in t)t.letterSpacing='1.5px';
+  const msgLines=wrap(t,ovText.msg,OV_W-40);
+  const subLines=wrap(t,ovText.sub,OV_W-40);
+  t.font='400 43px '+FONT;
+  const goLines=wrap(t,ovText.go,OV_W-40);
+  if('letterSpacing' in t)t.letterSpacing='0px';
+
+  const rows=[];
+  let y=32;
+  for(const ln of msgLines){rows.push({ln,y,sz:35,go:false});y+=42}
+  y+=12;
+  for(const ln of subLines){rows.push({ln,y,sz:35,go:false});y+=42}
+  y+=22;
+  for(const ln of goLines){rows.push({ln,y,sz:43,go:true});y+=48}
+
+  g.clearRect(0,0,w,h);
+  const drawGroup=(isGo,alpha)=>{
+    const grp=rows.filter(r=>r.go===isGo);
+    if(!grp.length)return;
+    // crisp dark outline + hard drop shadow
+    stamp(c=>{
+      c.textAlign='center';c.textBaseline='middle';c.lineJoin='round';
+      c.fillStyle='#0b0316';c.strokeStyle='#0b0316';
+      if('letterSpacing' in c)c.letterSpacing='1.5px';
+      for(const r of grp){
+        c.font='400 '+r.sz+'px '+FONT;c.lineWidth=isGo?7.5:6.5;
+        c.strokeText(r.ln,OV_W/2+3.5,r.y+4);c.fillText(r.ln,OV_W/2+3.5,r.y+4);
+        c.strokeText(r.ln,OV_W/2,r.y);c.fillText(r.ln,OV_W/2,r.y);
+      }
+      if('letterSpacing' in c)c.letterSpacing='0px';
+    },alpha);
+    // bright cash lime-green fill (instructions) / tropical cyan fill (start prompt)
+    stamp(c=>{
+      c.textAlign='center';c.textBaseline='middle';
+      if('letterSpacing' in c)c.letterSpacing='1.5px';
+      for(const r of grp){
+        c.font='400 '+r.sz+'px '+FONT;
+        const gr=c.createLinearGradient(0,r.y-r.sz*0.45,0,r.y+r.sz*0.45);
+        gr.addColorStop(0,isGo?'#d4ffff':'#dcff78');
+        gr.addColorStop(1,isGo?'#48ccf8':'#3fe054');
+        c.fillStyle=gr;
+        c.fillText(r.ln,OV_W/2,r.y);
+      }
+      if('letterSpacing' in c)c.letterSpacing='0px';
+    },alpha);
+  };
+  drawGroup(false,1);
+  drawGroup(true,blink?1:0.25);
+}
+
 function gameOver(){
   S.mode='over';
   const mi=S.dist/1609.34, b=Math.max(best(),mi);localStorage.setItem('novaBest',b.toFixed(2));
-  $('ovMsg').textContent='OUT OF GAS on '+streetName().replace(' & ',' at ')+'.';
-  $('ovSub').textContent='You made it '+mi.toFixed(2)+' miles on '+Math.round(S.cansFound)+' empties'+(S.cash>=0.05?', with '+money(S.cash)+' rattling in the back seat':'')+'.  Best: '+b.toFixed(2)+' mi.';
-  $('ovGo').textContent='CLICK, press ENTER or gamepad START to push it home and try again';
+  setOverlay(
+    'OUT OF GAS on '+streetName().replace(' & ',' at ')+'.',
+    'You made it '+mi.toFixed(2)+' miles on '+Math.round(S.cansFound)+' empties'+(S.cash>=0.05?', with '+money(S.cash)+' rattling in the back seat':'')+'.  Best: '+b.toFixed(2)+' mi.',
+    'Press ENTER or START to try again'
+  );
   $('overlay').classList.remove('hidden');
 }
 
@@ -2406,6 +2504,7 @@ let last=0;
 function frame(now){
   const dt=clamp((now-last)/1000,0,0.05);last=now;
   if(G){pollPad(now);if(S.mode!=='pause'){step(dt);look(dt);hud(dt);mirror.update(dt,S,keys,smooth(0.3,0.85,S.tod),S.tailNear)}}
+  if(S.mode==='load'||S.mode==='title'||S.mode==='over')drawOverlayText(now);
   renderer.clear();
   renderer.render(scene,camera);
   if(G)mirror.render(renderer,S);
@@ -2416,7 +2515,7 @@ requestAnimationFrame(frame);
 fetch('data/honolulu.json').then(r=>r.json()).then(data=>{
   buildWorld(data);findStart();reset();S.mode='title';
   initTraffic().then(resetTraffic).catch(e=>console.error('traffic failed to load',e));
-  $('ovGo').textContent='CLICK, press ENTER or gamepad START to drive';
+  setOverlay(undefined,undefined,'Press ENTER or START to drive');
   window.__nova={S,keys,cls,pad,pollPad,start,car,camera,camPos,camLook,LAMP,step,tCars,tTypes,TE,TN,gasCans,cans,stations,barriers,H,roadAt,blds,mirror};   // handy for poking at it from the console
   // dev hook: index.html#demo or #demo=tod,x,z,heading drives itself with no audio, for screenshots
   if(location.hash.startsWith('#demo')){
@@ -2424,4 +2523,4 @@ fetch('data/honolulu.json').then(r=>r.json()).then(data=>{
     S.mode='play';S.tod=a[0]||0;if(a.length>2){S.x=a[1];S.z=a[2];S.h=a[3]||0;S.y=H(S.x,S.z);camPos.set(S.x-Math.sin(S.h)*10,S.y+5,S.z-Math.cos(S.h)*10);camLook.set(S.x,S.y+1.6,S.z)}
     keys.ArrowUp=!location.hash.includes('park');$('overlay').classList.add('hidden');
   }
-}).catch(e=>{$('ovGo').textContent='Could not load data/honolulu.json \u2014 run: python3 tools/build_map.py';console.error(e)});
+}).catch(e=>{setOverlay(undefined,undefined,'Could not load data/honolulu.json');console.error(e)});

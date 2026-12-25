@@ -5,7 +5,8 @@
 <title>Chevy Nova in Paradise</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
-  html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:"Courier New",ui-monospace,monospace;font-weight:900;color:#fff;user-select:none}
+  @font-face{font-family:"Luckiest Guy";src:url("./fonts/LuckiestGuy-Regular.ttf") format("truetype");font-weight:400;font-style:normal;font-display:swap}
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:"Luckiest Guy","Arial Black",Impact,sans-serif;font-weight:400;letter-spacing:.03em;color:#fff;user-select:none}
   #c{position:fixed;inset:0;width:100vw;height:100vh;image-rendering:pixelated;display:block}
   #dash{position:fixed;left:50%;bottom:0;transform:translateX(-50%);width:min(96vw,780px);aspect-ratio:540/120;height:auto;display:block;pointer-events:none;image-rendering:pixelated;filter:drop-shadow(0 -3px 0 rgba(0,0,0,.5))}
   /* Honolulu-style street blades: drawn onto a canvas at the 3D canvas's pixel pitch so even the pop-up animation matches */
@@ -15,20 +16,19 @@
   #mirror{position:fixed;top:0;right:18px;width:min(372px,36vw);aspect-ratio:248/216;height:auto;display:block;pointer-events:none;image-rendering:pixelated;opacity:0;transition:opacity .25s}
   #mirror.show{opacity:1}
   @keyframes blink{50%{opacity:.25}}
-  #toast{position:fixed;left:0;right:0;bottom:calc(min(96vw,780px)*0.222 + 26px);text-align:center;font-size:24px;color:#ffd23f;text-shadow:3px 3px 0 #000;opacity:0;transition:opacity .25s;pointer-events:none}
+  #toast{position:fixed;left:0;right:0;bottom:calc(min(96vw,780px)*0.222 + 26px);text-align:center;font-size:36px;color:#ffd23f;text-shadow:3px 3px 0 #000;opacity:0;transition:opacity .25s;pointer-events:none}
   #toast.show{opacity:1}
-  #overlay{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:linear-gradient(rgba(20,5,40,.35),rgba(20,5,40,.75));cursor:pointer}
+  #overlay{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 24px;background:linear-gradient(rgba(20,5,40,.35),rgba(20,5,40,.75));cursor:pointer}
   #overlay.hidden{display:none}
   #overlay h1{margin:0;font-size:clamp(40px,8vw,104px);line-height:.95;color:#ff7a2f;text-shadow:5px 5px 0 #5a1040,9px 9px 0 #000;font-style:italic}
   #overlay h1 small{display:block;font-size:.45em;color:#ffd23f;font-style:normal}
-  #logo{width:min(960px,72vw,92vh);height:auto;image-rendering:pixelated;margin-bottom:6px;filter:drop-shadow(6px 6px 0 rgba(0,0,0,.55))}
-  #overlay p{font-size:18px;text-shadow:2px 2px 0 #000;margin:10px}
-  #overlay .go{font-size:26px;color:#9ff;animation:blink 1s steps(2) infinite;margin-top:26px}
+  #logo{width:min(960px,72vw,92vh);height:auto;image-rendering:pixelated;margin-bottom:8px;filter:drop-shadow(6px 6px 0 rgba(0,0,0,.55))}
+  #ovCanvas{width:min(940px,92vw);aspect-ratio:940/286;height:auto;display:block;pointer-events:none;image-rendering:pixelated}
   #pause{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:rgba(16,6,34,.58);cursor:pointer;z-index:3}
   #pause.show{display:flex}
-  #pause h2{margin:0;font-size:clamp(42px,7vw,84px);color:#ffd23f;font-style:italic;text-shadow:4px 4px 0 #5a1040,8px 8px 0 #000}
-  #pause p{font-size:18px;color:#9ff;text-shadow:2px 2px 0 #000;margin:14px 10px 0}
-  #credit{position:fixed;right:14px;bottom:8px;max-width:min(280px,26vw);text-align:right;font-size:10px;line-height:1.25;opacity:.65;text-shadow:1px 1px 0 #000;pointer-events:auto;font-weight:400;z-index:2}
+  #pause h2{margin:0;font-size:clamp(46px,7vw,88px);color:#ffd23f;text-shadow:4px 4px 0 #5a1040,8px 8px 0 #000}
+  #pause p{font-size:30px;color:#9ff;text-shadow:3px 3px 0 #000;margin:14px 10px 0}
+  #credit{position:fixed;right:14px;bottom:8px;max-width:min(280px,26vw);text-align:right;font-family:Helvetica,Arial,sans-serif;font-size:10px;letter-spacing:0;line-height:1.25;opacity:.65;text-shadow:1px 1px 0 #000;pointer-events:auto;font-weight:400;z-index:2}
   #credit a{color:#cfe8ff;text-decoration:none}
   #credit a:hover{text-decoration:underline}
 </style>
@@ -88,9 +88,7 @@
 
 <div id="overlay">
   <img id="logo" src="logo-sm.png" width="480" height="227" alt="Chevy Nova in Paradise">
-  <p id="ovMsg">Honolulu. Sunset. Half a tank and a leak.</p>
-  <p id="ovSub">Grab gas cans. Collect empties for the nickel deposit and spend it at real gas stations.</p>
-  <p class="go" id="ovGo">Loading Honolulu…</p>
+  <canvas id="ovCanvas" width="940" height="286"></canvas>
 </div>
 
 <script type="module" src="/src/main.js"></script>
