@@ -1705,16 +1705,30 @@ addEventListener('keydown',e=>{
   if(S.mode==='play'&&typeof actx!=='undefined'&&actx&&actx.state==='suspended'){actx.resume();music.play().catch(()=>{})}   // sound may be blocked if the game was started from a gamepad; any key wakes it
   if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();
   if(e.code==='Enter'&&(S.mode==='title'||S.mode==='over'))start();
-  if(e.code==='KeyR'&&S.mode==='play'){reset();toast('Fresh start. Same leak.')}
+  else if((e.code==='Escape'||e.code==='KeyP'||(e.code==='Enter'&&S.mode==='pause'))&&!e.repeat)togglePause();
+  if(e.code==='KeyR'&&(S.mode==='play'||S.mode==='pause')){if(S.mode==='pause')togglePause();reset();toast('Fresh start. Same leak.')}
   if(e.code==='KeyL'){LINES=LINES===300?450:LINES===450?600:300;resize();toast(LINES+' lines',1.2)}
   if(e.code==='KeyF'&&!e.repeat)toggleHi();
   if(e.code==='KeyM'){muted=!muted;music.muted=muted;if(sfx)sfx.gain.value=muted?0:1}
 });
 addEventListener('keyup',e=>keys[e.code]=false);
 // ───────────────────────── gamepad (any USB/Bluetooth pad the browser sees)
-// right trigger or A = gas, left trigger or B = brake/reverse, left stick or d-pad = steer, X = handbrake, either shoulder button = horn, Y = high beams, Start = drive, Back/Select = fresh start
+// right trigger or A = gas, left trigger or B = brake/reverse, left stick or d-pad = steer, X = handbrake, either shoulder button = horn, Y = high beams, Start = drive / pause, Back/Select = fresh start
 const pad={thr:0,brk:0,st:0,hb:false,horn:false,prev:[],rT:0};
 function toggleHi(){if(S.mode!=='play')return;S.hi=!S.hi;S.hiAge=0;tick(S.hi?900:600);if(S.hi)S.flashEv=true}      // every switch to high beam is a flash at whoever is ahead
+function togglePause(){
+  if(S.mode==='play'){
+    S.mode='pause';
+    $('pause').classList.add('show');
+    if(actx){engGain.gain.value=0;squealGain.gain.value=0;novaHorn(false)}
+    music.pause();
+  }else if(S.mode==='pause'){
+    S.mode='play';
+    $('pause').classList.remove('show');
+    if(actx&&actx.state==='suspended')actx.resume();
+    music.play().catch(()=>{});
+  }
+}
 function pollPad(now){
   pad.thr=pad.brk=pad.st=0;pad.hb=pad.horn=false;
   const g=navigator.getGamepads?[...navigator.getGamepads()].find(p=>p&&p.connected):null;
@@ -1724,17 +1738,20 @@ function pollPad(now){
   pad.st=clamp(-dz+(std?b(14)-b(15):0),-1,1);
   pad.thr=Math.max(b(0),std?b(7):0);pad.brk=Math.max(b(1),std?b(6):0);pad.hb=b(2)>0.5;pad.horn=b(4)>0.5||b(5)>0.5;if(hit(3))toggleHi();
   if((hit(9)||hit(0))&&(S.mode==='title'||S.mode==='over'))start();
-  else if(hit(8)&&S.mode==='play'){reset();toast('Fresh start. Same leak.')}
+  else if(hit(9)&&(S.mode==='play'||S.mode==='pause'))togglePause();
+  else if(hit(0)&&S.mode==='pause')togglePause();
+  else if(hit(8)&&(S.mode==='play'||S.mode==='pause')){if(S.mode==='pause')togglePause();reset();toast('Fresh start. Same leak.')}
   pad.prev=g.buttons.map((x,i)=>b(i)>0.5);
   const a=g.vibrationActuator, buzz=S.mode==='play'?Math.max(S.skid*0.5,S.shake||0):0;                                         // rumble in a skid or a crash, where the pad has motors
   if(a&&a.playEffect&&buzz>0.15&&now-pad.rT>90){pad.rT=now;try{const q=a.playEffect('dual-rumble',{duration:120,strongMagnitude:Math.min(1,(S.shake||0)*1.4),weakMagnitude:Math.min(1,buzz)});if(q&&q.catch)q.catch(()=>{})}catch(e){}}
 }
 addEventListener('gamepadconnected',()=>toast('Gamepad connected',1.5));
 $('overlay').addEventListener('click',()=>{if(S.mode==='title'||S.mode==='over')start()});
+$('pause').addEventListener('click',()=>{if(S.mode==='pause')togglePause()});
 function start(){
   initAudio();if(actx.state==='suspended')actx.resume();
   music.play().catch(()=>{});
-  reset();S.mode='play';S.bulb=1.6;$('overlay').classList.add('hidden');             // all four warning lamps light briefly at the turn of the key
+  reset();S.mode='play';S.bulb=1.6;$('overlay').classList.add('hidden');$('pause').classList.remove('show');         // all four warning lamps light briefly at the turn of the key
   toast('Half a tank and 35\u00A2. Find some empties.');
 }
 let toastT=0;
@@ -2297,7 +2314,7 @@ function hud(dt){
 let last=0;
 function frame(now){
   const dt=clamp((now-last)/1000,0,0.05);last=now;
-  if(G){pollPad(now);step(dt);look(dt);hud(dt);mirror.update(dt,S,keys,smooth(0.3,0.85,S.tod),S.tailNear)}
+  if(G){pollPad(now);if(S.mode!=='pause'){step(dt);look(dt);hud(dt);mirror.update(dt,S,keys,smooth(0.3,0.85,S.tod),S.tailNear)}}
   renderer.clear();
   renderer.render(scene,camera);
   if(G)mirror.render(renderer,S);

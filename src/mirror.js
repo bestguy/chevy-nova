@@ -593,7 +593,7 @@ export function createMirror(mirrorEl, skyU) {
   }
 
   function update(dt, S, keys, night, tailNear) {
-    const show = S.mode === 'play' || S.mode === 'over';
+    const show = S.mode === 'play' || S.mode === 'pause' || S.mode === 'over';
     mirrorEl.classList.toggle('show', show);
     if (!show) return;
 
@@ -729,7 +729,7 @@ export function createMirror(mirrorEl, skyU) {
   }
 
   function render(renderer, S) {
-    if (S.mode !== 'play' && S.mode !== 'over') return;
+    if (S.mode !== 'play' && S.mode !== 'pause' && S.mode !== 'over') return;
     const rect = mirrorEl.getBoundingClientRect();
     if (rect.width < 4 || rect.height < 4) return;
     const cw = renderer.domElement.width, ch = renderer.domElement.height;
