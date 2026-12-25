@@ -16,18 +16,15 @@
   #mirror{position:fixed;top:0;right:18px;width:min(372px,36vw);aspect-ratio:248/216;height:auto;display:block;pointer-events:none;image-rendering:pixelated;opacity:0;transition:opacity .25s}
   #mirror.show{opacity:1}
   @keyframes blink{50%{opacity:.25}}
-  #toast{position:fixed;left:0;right:0;bottom:calc(min(96vw,780px)*0.222 + 26px);text-align:center;font-size:36px;color:#ffd23f;text-shadow:3px 3px 0 #000;opacity:0;transition:opacity .25s;pointer-events:none}
+  #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(min(96vw,780px)*0.222 + 18px);width:min(900px,94vw);aspect-ratio:900/92;height:auto;display:block;image-rendering:pixelated;opacity:0;transition:opacity .25s;pointer-events:none}
   #toast.show{opacity:1}
   #overlay{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 24px;background:linear-gradient(rgba(20,5,40,.35),rgba(20,5,40,.75));cursor:pointer}
   #overlay.hidden{display:none}
-  #overlay h1{margin:0;font-size:clamp(40px,8vw,104px);line-height:.95;color:#ff7a2f;text-shadow:5px 5px 0 #5a1040,9px 9px 0 #000;font-style:italic}
-  #overlay h1 small{display:block;font-size:.45em;color:#ffd23f;font-style:normal}
   #logo{width:min(960px,72vw,92vh);height:auto;image-rendering:pixelated;margin-bottom:8px;filter:drop-shadow(6px 6px 0 rgba(0,0,0,.55))}
   #ovCanvas{width:min(940px,92vw);aspect-ratio:940/286;height:auto;display:block;pointer-events:none;image-rendering:pixelated}
   #pause{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:rgba(16,6,34,.58);cursor:pointer;z-index:3}
   #pause.show{display:flex}
-  #pause h2{margin:0;font-size:clamp(46px,7vw,88px);color:#ffd23f;text-shadow:4px 4px 0 #5a1040,8px 8px 0 #000}
-  #pause p{font-size:30px;color:#9ff;text-shadow:3px 3px 0 #000;margin:14px 10px 0}
+  #pauseCanvas{width:min(760px,90vw);aspect-ratio:760/176;height:auto;display:block;pointer-events:none;image-rendering:pixelated}
   #credit{position:fixed;right:14px;bottom:8px;max-width:min(280px,26vw);text-align:right;font-family:Helvetica,Arial,sans-serif;font-size:10px;letter-spacing:0;line-height:1.25;opacity:.65;text-shadow:1px 1px 0 #000;pointer-events:auto;font-weight:400;z-index:2}
   #credit a{color:#cfe8ff;text-decoration:none}
   #credit a:hover{text-decoration:underline}
@@ -77,13 +74,12 @@
   <circle cx="486" cy="60" r="38" fill="#17181a" stroke="#d6d1bd" stroke-width="2" shape-rendering="auto"/>
   <line x1="486.0" y1="34.0" x2="486.0" y2="28.0" stroke="#f3efdf" stroke-width="2"/><line x1="500.5" y1="34.9" x2="502.0" y2="32.3" stroke="#f3efdf" stroke-width="1"/><line x1="511.1" y1="45.5" x2="513.7" y2="44.0" stroke="#f3efdf" stroke-width="1"/><line x1="512.0" y1="60.0" x2="518.0" y2="60.0" stroke="#f3efdf" stroke-width="2"/><line x1="511.1" y1="74.5" x2="513.7" y2="76.0" stroke="#f3efdf" stroke-width="1"/><line x1="500.5" y1="85.1" x2="502.0" y2="87.7" stroke="#f3efdf" stroke-width="1"/><line x1="486.0" y1="86.0" x2="486.0" y2="92.0" stroke="#f3efdf" stroke-width="2"/><line x1="471.5" y1="85.1" x2="470.0" y2="87.7" stroke="#f3efdf" stroke-width="1"/><line x1="460.9" y1="74.5" x2="458.3" y2="76.0" stroke="#f3efdf" stroke-width="1"/><line x1="460.0" y1="60.0" x2="454.0" y2="60.0" stroke="#f3efdf" stroke-width="2"/><line x1="460.9" y1="45.5" x2="458.3" y2="44.0" stroke="#f3efdf" stroke-width="1"/><line x1="471.5" y1="34.9" x2="470.0" y2="32.3" stroke="#f3efdf" stroke-width="1"/>
 </svg></template>
-<div id="toast"></div>
+<canvas id="toast" width="900" height="92"></canvas>
 
 <div id="credit"></div>
 
 <div id="pause">
-  <h2>PAUSED</h2>
-  <p>Press START, ESC, P or CLICK to resume</p>
+  <canvas id="pauseCanvas" width="760" height="176"></canvas>
 </div>
 
 <div id="overlay">
