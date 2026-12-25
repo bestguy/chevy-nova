@@ -108,7 +108,7 @@ function resizeFuel(s){
   fuelEl.width=fuelTmp.width=w;fuelEl.height=fuelTmp.height=h;
 }
 const OV_W=940, OV_H=286, ovEl=$('ovCanvas'), ovCtx=ovEl.getContext('2d'), ovTmp=document.createElement('canvas'), ovTmpCtx=ovTmp.getContext('2d',{willReadFrequently:true});
-const ovText={msg:'See how far Wayne can make it in Honolulu!',sub:'Grab gas cans and collect empties for gas money to fill up at gas stations.',go:'Loading Honolulu\u2026'};
+const ovText={msg:"Wayne's low on gas - see how far he can make it around Honolulu!",sub:'Grab gas cans and collect empties for gas money to fill up at gas stations.',go:'Loading Honolulu\u2026'};
 let ovDirty=true, ovBlink=true;
 function resizeOv(s){
   const cssW=ovEl.clientWidth||Math.min(OV_W,innerWidth*0.92), w=Math.max(1,Math.round(cssW/s)), h=Math.max(1,Math.round(cssW*OV_H/OV_W/s));
