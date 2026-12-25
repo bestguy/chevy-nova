@@ -3,31 +3,97 @@
 <head>
 <meta charset="utf-8">
 <title>Chevy Nova in Paradise</title>
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <style>
   @font-face{font-family:"Luckiest Guy";src:url("./fonts/LuckiestGuy-Regular.ttf") format("truetype");font-weight:400;font-style:normal;font-display:swap}
-  html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:"Luckiest Guy","Arial Black",Impact,sans-serif;font-weight:400;letter-spacing:.03em;color:#fff;user-select:none}
-  #c{position:fixed;inset:0;width:100vw;height:100vh;image-rendering:pixelated;display:block}
-  #dash{position:fixed;left:50%;bottom:0;transform:translateX(-50%);width:min(96vw,780px);aspect-ratio:540/120;height:auto;display:block;pointer-events:none;image-rendering:pixelated;filter:drop-shadow(0 -3px 0 rgba(0,0,0,.5))}
+  :root{--t-bot:max(14px,env(safe-area-inset-bottom));--t-side:max(14px,env(safe-area-inset-left));--t-side-r:max(14px,env(safe-area-inset-right))}
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:"Luckiest Guy","Arial Black",Impact,sans-serif;font-weight:400;letter-spacing:.03em;color:#fff;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none;overscroll-behavior:none}
+  #c{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;image-rendering:pixelated;display:block;touch-action:none}
+  #dash{position:fixed;left:50%;bottom:env(safe-area-inset-bottom,0px);transform:translateX(-50%);width:min(96vw,780px);aspect-ratio:540/120;height:auto;display:block;pointer-events:none;image-rendering:pixelated;filter:drop-shadow(0 -3px 0 rgba(0,0,0,.5))}
   /* Honolulu-style street blades: drawn onto a canvas at the 3D canvas's pixel pitch so even the pop-up animation matches */
-  #street{position:absolute;left:50%;top:0;transform:translateX(-50%);width:min(96vw,800px);aspect-ratio:800/140;height:auto;display:block;pointer-events:none;image-rendering:pixelated}
-  #hud{position:fixed;top:0;left:0;right:0;display:flex;justify-content:flex-start;align-items:flex-start;padding:12px 16px;pointer-events:none;text-shadow:2px 2px 0 #000}
+  #street{position:absolute;left:50%;top:env(safe-area-inset-top,0px);transform:translateX(-50%);width:min(96vw,800px);aspect-ratio:800/140;height:auto;display:block;pointer-events:none;image-rendering:pixelated}
+  #hud{position:fixed;top:0;left:0;right:0;display:flex;justify-content:flex-start;align-items:flex-start;padding:max(12px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-left));pointer-events:none;text-shadow:2px 2px 0 #000}
   #fuelP{width:min(232px,26vw);aspect-ratio:220/166;height:auto;display:block;pointer-events:none;image-rendering:pixelated}
-  #mirror{position:fixed;top:0;right:18px;width:min(372px,36vw);aspect-ratio:248/216;height:auto;display:block;pointer-events:none;image-rendering:pixelated;opacity:0;transition:opacity .25s}
+  #mirror{position:fixed;top:env(safe-area-inset-top,0px);right:max(18px,env(safe-area-inset-right));width:min(372px,36vw);aspect-ratio:248/216;height:auto;display:block;pointer-events:none;image-rendering:pixelated;opacity:0;transition:opacity .25s}
   #mirror.show{opacity:1}
   @keyframes blink{50%{opacity:.25}}
-  #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(min(96vw,780px)*0.222 + 18px);width:min(900px,94vw);aspect-ratio:900/92;height:auto;display:block;image-rendering:pixelated;opacity:0;transition:opacity .25s;pointer-events:none}
+  #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(min(96vw,780px)*0.222 + 18px + env(safe-area-inset-bottom,0px));width:min(900px,94vw);aspect-ratio:900/92;height:auto;display:block;image-rendering:pixelated;opacity:0;transition:opacity .25s;pointer-events:none}
   #toast.show{opacity:1}
-  #overlay{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 24px;background:linear-gradient(rgba(20,5,40,.35),rgba(20,5,40,.75));cursor:pointer}
+  #overlay{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 24px;background:linear-gradient(rgba(20,5,40,.35),rgba(20,5,40,.75));cursor:pointer;z-index:4}
   #overlay.hidden{display:none}
   #logo{width:min(960px,72vw,92vh);height:auto;image-rendering:pixelated;margin-bottom:8px;filter:drop-shadow(6px 6px 0 rgba(0,0,0,.55))}
   #ovCanvas{width:min(940px,92vw);aspect-ratio:940/286;height:auto;display:block;pointer-events:none;image-rendering:pixelated}
-  #pause{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:rgba(16,6,34,.58);cursor:pointer;z-index:3}
+  #pause{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:rgba(16,6,34,.58);cursor:pointer;z-index:4}
   #pause.show{display:flex}
   #pauseCanvas{width:min(820px,92vw);aspect-ratio:820/320;height:auto;display:block;pointer-events:none;image-rendering:pixelated}
-  #credit{position:fixed;right:14px;bottom:8px;max-width:min(280px,26vw);text-align:right;font-family:Helvetica,Arial,sans-serif;font-size:10px;letter-spacing:0;line-height:1.25;opacity:.65;text-shadow:1px 1px 0 #000;pointer-events:auto;font-weight:400;z-index:2}
+  #pauseBtns{display:flex;gap:14px;margin-top:14px;flex-wrap:wrap;justify-content:center}
+  .pbtn{font-family:"Luckiest Guy","Arial Black",Impact,sans-serif;font-size:20px;letter-spacing:.04em;color:#fff;background:rgba(18,8,44,.86);border:3px solid #ffd23f;border-radius:10px;padding:8px 18px 6px;cursor:pointer;text-shadow:2px 2px 0 #000;box-shadow:0 4px 0 #090314;touch-action:none}
+  .pbtn:active{transform:translateY(2px);box-shadow:0 2px 0 #090314}
+  .pbtn.go{border-color:#5ef068;color:#dcff78}
+  .pbtn.warn{border-color:#ff7a2f;color:#ffd23f}
+  #credit{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(8px,env(safe-area-inset-bottom));max-width:min(280px,26vw);text-align:right;font-family:Helvetica,Arial,sans-serif;font-size:10px;letter-spacing:0;line-height:1.25;opacity:.65;text-shadow:1px 1px 0 #000;pointer-events:auto;font-weight:400;z-index:2}
   #credit a{color:#cfe8ff;text-decoration:none}
   #credit a:hover{text-decoration:underline}
+
+  /* mobile / touch controls: shown automatically on touch devices while driving */
+  #touchUI{position:fixed;inset:0;pointer-events:none;display:none;z-index:2;touch-action:none}
+  body.touch-on.playing #touchUI{display:block}
+  .tgrp{position:fixed;display:flex;align-items:flex-end;gap:10px;pointer-events:auto;touch-action:none;z-index:3}
+  #tStickZone{position:fixed;left:0;bottom:0;width:44vw;height:58vh;pointer-events:auto;touch-action:none;z-index:1}
+  #tSteer{position:fixed;left:var(--t-side);bottom:var(--t-bot);width:128px;height:128px;border-radius:50%;background:rgba(16,8,40,.56);border:3px solid rgba(255,210,63,.82);box-shadow:0 4px 0 rgba(0,0,0,.55),inset 0 0 18px rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;pointer-events:none;opacity:.82;box-sizing:border-box;transition:opacity .12s}
+  #tSteer.on{opacity:1;border-color:#ffe866;background:rgba(28,12,62,.72)}
+  #tSteer .arr{position:absolute;top:50%;transform:translateY(-50%);font-size:22px;color:rgba(255,232,102,.48);text-shadow:2px 2px 0 #000;transition:color .08s,transform .08s}
+  #tSteer .arr.l{left:12px}#tSteer .arr.r{right:12px}
+  #tSteer .arr.on{color:#dcff78;transform:translateY(-50%) scale(1.22)}
+  #tKnob{width:54px;height:54px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff4a8,#ffd23f 55%,#e07a18);border:3px solid #0b0316;box-shadow:0 3px 0 rgba(0,0,0,.65);pointer-events:none;will-change:transform}
+  #tPedals{right:var(--t-side-r);bottom:var(--t-bot)}
+  #tLeftUtil{left:var(--t-side);bottom:calc(var(--t-bot) + 140px);gap:8px}
+  #tRightUtil{right:var(--t-side-r);bottom:calc(var(--t-bot) + 112px);gap:8px}
+  .tbtn{display:flex;align-items:center;justify-content:center;font-family:"Luckiest Guy","Arial Black",Impact,sans-serif;color:#fff;text-shadow:2px 2px 0 #000;background:rgba(16,8,40,.66);border:3px solid rgba(255,210,63,.85);border-radius:14px;box-shadow:0 4px 0 rgba(0,0,0,.6);opacity:.82;user-select:none;-webkit-user-select:none;touch-action:none;box-sizing:border-box}
+  .tbtn.on{opacity:1;transform:translateY(2px);box-shadow:0 2px 0 rgba(0,0,0,.6);background:rgba(48,20,86,.86)}
+  .tbrk{width:68px;height:82px;font-size:20px;border-color:#ff5a3a;color:#ffb090}
+  .tbrk.on{background:rgba(255,60,40,.42)}
+  .tgas{width:74px;height:102px;font-size:24px;border-color:#5ef068;color:#dcff78}
+  .tgas.on{background:rgba(70,225,90,.38)}
+  .tsm{height:44px;min-width:56px;padding:0 11px;font-size:15px;border-radius:11px;border-width:2.5px}
+  .tsm.drift{border-color:#ff9a2a;color:#ffd23f}
+  .tsm.lit{border-color:#7fd6ff;color:#d4ffff;background:rgba(50,150,210,.45);opacity:1}
+  .tsm.pause{min-width:46px;font-size:18px;letter-spacing:2px;border-color:#9ff;color:#d4ffff}
+
+  /* compact landscape phones */
+  @media (max-height:520px){
+    #dash{width:min(54vw,420px)}
+    #fuelP{width:min(138px,18vw)}
+    #mirror{width:min(210px,26vw);right:max(10px,env(safe-area-inset-right))}
+    #street{width:min(54vw,420px)}
+    #toast{bottom:calc(min(54vw,420px)*0.222 + 10px + env(safe-area-inset-bottom,0px));width:min(620px,70vw)}
+    #logo{width:min(540px,48vw,44dvh);margin-bottom:2px}
+    #ovCanvas{width:min(660px,84vw)}
+    #pauseCanvas{width:min(580px,80vw)}
+    .pbtn{font-size:16px;padding:6px 14px 4px}
+    #tSteer{width:112px;height:112px}
+    #tKnob{width:48px;height:48px}
+    .tbrk{width:62px;height:74px;font-size:18px}
+    .tgas{width:68px;height:90px;font-size:22px}
+    #tLeftUtil{bottom:calc(var(--t-bot) + 122px)}
+    #tRightUtil{bottom:calc(var(--t-bot) + 98px)}
+    .tsm{height:38px;min-width:50px;font-size:13px}
+  }
+  /* portrait phones: tuck touch pedals cleanly above the full-width dash & drop street blade clear of top HUD */
+  @media (max-width:640px) and (min-height:521px){
+    :root{--t-bot:calc(96vw * 0.222 + 12px + env(safe-area-inset-bottom,0px))}
+    #fuelP{width:min(144px,34vw)}
+    #mirror{width:min(194px,44vw);right:max(8px,env(safe-area-inset-right))}
+    #street{top:calc(min(144px,34vw)*0.72 + 12px + env(safe-area-inset-top,0px));width:min(94vw,480px)}
+    #toast{bottom:calc(var(--t-bot) + 178px)}
+    #credit{bottom:calc(96vw * 0.222 + 2px + env(safe-area-inset-bottom,0px));right:8px;font-size:9px;opacity:.55}
+    #tSteer{width:118px;height:118px}
+    #tKnob{width:50px;height:50px}
+    .tbrk{width:62px;height:78px;font-size:18px}
+    .tgas{width:68px;height:94px;font-size:22px}
+    #tLeftUtil{bottom:calc(var(--t-bot) + 130px)}
+    #tRightUtil{bottom:calc(var(--t-bot) + 102px)}
+  }
 </style>
 </head>
 <body>
@@ -76,10 +142,37 @@
 </svg></template>
 <canvas id="toast" width="900" height="92"></canvas>
 
+<div id="touchUI" aria-label="Touch controls">
+  <div id="tStickZone">
+    <div id="tSteer">
+      <span class="arr l" id="tLeft">&#9664;</span>
+      <span class="arr r" id="tRight">&#9654;</span>
+      <div id="tKnob"></div>
+    </div>
+  </div>
+  <div class="tgrp" id="tLeftUtil">
+    <div class="tbtn tsm pause" id="tPause">&#10074;&#10074;</div>
+    <div class="tbtn tsm drift" id="tDrift">DRIFT</div>
+  </div>
+  <div class="tgrp" id="tRightUtil">
+    <div class="tbtn tsm" id="tBeams">HI</div>
+    <div class="tbtn tsm" id="tHorn">HONK</div>
+  </div>
+  <div class="tgrp" id="tPedals">
+    <div class="tbtn tbrk" id="tBrk">BRK</div>
+    <div class="tbtn tgas" id="tGas">GAS</div>
+  </div>
+</div>
+
 <div id="credit"></div>
 
 <div id="pause">
   <canvas id="pauseCanvas" width="820" height="320"></canvas>
+  <div id="pauseBtns">
+    <button class="pbtn go" id="pResume" type="button">RESUME</button>
+    <button class="pbtn" id="pMute" type="button">SOUND: ON</button>
+    <button class="pbtn warn" id="pRestart" type="button">RESTART</button>
+  </div>
 </div>
 
 <div id="overlay">

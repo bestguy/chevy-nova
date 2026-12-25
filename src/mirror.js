@@ -460,7 +460,7 @@ export function createMirror(mirrorEl, skyU) {
   const bezelBg = document.createElement('canvas');
   let bezelReady = false;
   function drawBezel(s) {
-    const cssW = Math.min(372, innerWidth * 0.36);
+    const cssW = mirrorEl.clientWidth || Math.min(372, innerWidth * 0.36);
     const w = Math.max(1, Math.round(cssW / s));
     const h = Math.max(1, Math.round(cssW * MH / MW / s));
     if (mirrorEl.width === w && mirrorEl.height === h && bezelReady) return;

@@ -79,7 +79,7 @@ let LINES=600;                                              // vertical render r
 const dashEl=$('dash'), dashCtx=dashEl.getContext('2d'), dashBg=document.createElement('canvas');
 let dashBgReady=false, dashGen=0;
 function resizeDash(s){
-  const cssW=Math.min(innerWidth*0.96,780), w=Math.max(1,Math.round(cssW/s)), h=Math.max(1,Math.round(cssW*120/540/s));
+  const cssW=dashEl.clientWidth||Math.min(innerWidth*0.96,780), w=Math.max(1,Math.round(cssW/s)), h=Math.max(1,Math.round(cssW*120/540/s));
   if(dashEl.width===w&&dashEl.height===h&&dashGen)return;
   dashEl.width=w;dashEl.height=h;
   const svg=$('dashTpl').content.firstElementChild.cloneNode(true);
@@ -97,13 +97,13 @@ function resizeDash(s){
 const SIGN_W=800, SIGN_H=140, signEl=$('street'), signCtx=signEl.getContext('2d');
 let signDirty=true;
 function resizeSign(s){
-  const cssW=Math.min(innerWidth*0.96,SIGN_W), w=Math.max(1,Math.round(cssW/s)), h=Math.max(1,Math.round(cssW*SIGN_H/SIGN_W/s));
+  const cssW=signEl.clientWidth||Math.min(innerWidth*0.96,SIGN_W), w=Math.max(1,Math.round(cssW/s)), h=Math.max(1,Math.round(cssW*SIGN_H/SIGN_W/s));
   if(signEl.width===w&&signEl.height===h)return;
   signEl.width=w;signEl.height=h;signDirty=true;
 }
 const FUEL_W=220, FUEL_H=166, fuelEl=$('fuelP'), fuelCtx=fuelEl.getContext('2d'), fuelTmp=document.createElement('canvas'), fuelTmpCtx=fuelTmp.getContext('2d',{willReadFrequently:true});
 function resizeFuel(s){
-  const cssW=Math.min(232,innerWidth*0.26), w=Math.max(1,Math.round(cssW/s)), h=Math.max(1,Math.round(cssW*FUEL_H/FUEL_W/s));
+  const cssW=fuelEl.clientWidth||Math.min(232,innerWidth*0.26), w=Math.max(1,Math.round(cssW/s)), h=Math.max(1,Math.round(cssW*FUEL_H/FUEL_W/s));
   if(fuelEl.width===w&&fuelEl.height===h)return;
   fuelEl.width=fuelTmp.width=w;fuelEl.height=fuelTmp.height=h;
 }
@@ -111,21 +111,21 @@ const OV_W=940, OV_H=286, ovEl=$('ovCanvas'), ovCtx=ovEl.getContext('2d'), ovTmp
 const ovText={msg:'See how far Wayne can make it in Honolulu!',sub:'Grab gas cans and collect empties for gas money to fill up at gas stations.',go:'Loading Honolulu\u2026'};
 let ovDirty=true, ovBlink=true;
 function resizeOv(s){
-  const cssW=Math.min(OV_W,innerWidth*0.92), w=Math.max(1,Math.round(cssW/s)), h=Math.max(1,Math.round(cssW*OV_H/OV_W/s));
+  const cssW=ovEl.clientWidth||Math.min(OV_W,innerWidth*0.92), w=Math.max(1,Math.round(cssW/s)), h=Math.max(1,Math.round(cssW*OV_H/OV_W/s));
   if(ovEl.width===w&&ovEl.height===h)return;
   ovEl.width=ovTmp.width=w;ovEl.height=ovTmp.height=h;ovDirty=true;
 }
 const PAUSE_W=820, PAUSE_H=320, pauseEl=$('pauseCanvas'), pauseCtx=pauseEl.getContext('2d'), pauseTmp=document.createElement('canvas'), pauseTmpCtx=pauseTmp.getContext('2d',{willReadFrequently:true});
 let pauseDirty=true;
 function resizePause(s){
-  const cssW=Math.min(PAUSE_W,innerWidth*0.92), w=Math.max(1,Math.round(cssW/s)), h=Math.max(1,Math.round(cssW*PAUSE_H/PAUSE_W/s));
+  const cssW=pauseEl.clientWidth||Math.min(PAUSE_W,innerWidth*0.92), w=Math.max(1,Math.round(cssW/s)), h=Math.max(1,Math.round(cssW*PAUSE_H/PAUSE_W/s));
   if(pauseEl.width===w&&pauseEl.height===h)return;
   pauseEl.width=pauseTmp.width=w;pauseEl.height=pauseTmp.height=h;pauseDirty=true;
 }
 const TOAST_W=900, TOAST_H=92, toastEl=$('toast'), toastCtx=toastEl.getContext('2d'), toastTmp=document.createElement('canvas'), toastTmpCtx=toastTmp.getContext('2d',{willReadFrequently:true});
 let toastStr='', toastDirty=false;
 function resizeToast(s){
-  const cssW=Math.min(TOAST_W,innerWidth*0.94), w=Math.max(1,Math.round(cssW/s)), h=Math.max(1,Math.round(cssW*TOAST_H/TOAST_W/s));
+  const cssW=toastEl.clientWidth||Math.min(TOAST_W,innerWidth*0.94), w=Math.max(1,Math.round(cssW/s)), h=Math.max(1,Math.round(cssW*TOAST_H/TOAST_W/s));
   if(toastEl.width===w&&toastEl.height===h)return;
   toastEl.width=toastTmp.width=w;toastEl.height=toastTmp.height=h;if(toastStr)toastDirty=true;
 }
@@ -137,7 +137,9 @@ function resize(){
   camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
   resizeDash(s);resizeSign(s);resizeFuel(s);resizeOv(s);resizePause(s);resizeToast(s);if(mirror)mirror.resize(s);
 }
-addEventListener('resize',resize);resize();
+addEventListener('resize',resize);
+addEventListener('orientationchange',()=>setTimeout(resize,140));
+resize();
 if(document.fonts){
   const markFonts=()=>{ovDirty=true;pauseDirty=true;if(toastStr)toastDirty=true};
   if(document.fonts.load)document.fonts.load('400 35px "Luckiest Guy"').then(markFonts);
@@ -1726,6 +1728,7 @@ function findStart(){
 }
 function reset(){
   Object.assign(S,{x:start0.x,z:start0.z,h:start0.h,v:0,vx:0,vz:0,steer:0,fuel:50,dist:0,tod:0,time:0,backfire:4,shake:0,overT:0,tiltX:0,tiltZ:0,skid:0,yawV:0,hi:false,horn:false,hornT:0,hiAge:0,heat:0.35,bulb:0,genT:0,brakeT:0,oilT:0,sig:0,sigDir:0,sigHold:0,sigStuck:0,sigT:0,sigOn:false,cash:0.35,cansFound:0,spillCd:0,pump:null,said:{}});
+  $('tBeams').classList.remove('lit');
   S.y=H(S.x,S.z);
   camPos.set(S.x-Math.sin(S.h)*10+4,S.y+5,S.z-Math.cos(S.h)*10);camLook.set(S.x,S.y+1.6,S.z);
   for(const c of cans)placeCan(c,60);
@@ -1743,7 +1746,7 @@ function requestRestart(){
 }
 function toggleMute(){
   muted=!muted;music.muted=muted;if(sfx)sfx.gain.value=muted?0:1;
-  pauseDirty=true;
+  pauseDirty=true;$('pMute').textContent=muted?'MUTED':'SOUND: ON';
   if(S.mode==='play')toast(muted?'Muted':'Sound on',1.2);
 }
 addEventListener('keydown',e=>{
@@ -1758,7 +1761,13 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyM'&&!e.repeat)toggleMute();
 });
 addEventListener('keyup',e=>keys[e.code]=false);
-function clearInput(){for(const k in keys)keys[k]=false;touch.thr=touch.brk=touch.st=0;touch.hb=touch.horn=false}
+function clearInput(){
+  for(const k in keys)keys[k]=false;
+  touch.thr=touch.brk=touch.st=0;touch.hb=touch.horn=false;
+  tSteerPtr=null;tDown.clear();
+  $('tSteer').classList.remove('on');$('tSteer').style.transform='';$('tKnob').style.transform='';
+  for(const id of['tLeft','tRight','tGas','tBrk','tDrift','tHorn'])$(id).classList.remove('on');
+}
 addEventListener('blur',()=>{clearInput();if(S.mode==='play')togglePause()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){clearInput();if(S.mode==='play')togglePause()}});
 // ───────────────────────── unified input (keyboard + gamepad + touch)
@@ -1767,16 +1776,18 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden){clearInput
 const pad={thr:0,brk:0,st:0,hb:false,horn:false,boost:false,prev:[],rT:0};
 const touch={thr:0,brk:0,st:0,hb:false,horn:false};
 const inp={thr:0,brk:0,st:0,hb:false,horn:false,boost:false};
-function toggleHi(){if(S.mode!=='play')return;S.hi=!S.hi;S.hiAge=0;tick(S.hi?900:600);if(S.hi)S.flashEv=true}      // every switch to high beam is a flash at whoever is ahead
+function toggleHi(){if(S.mode!=='play')return;S.hi=!S.hi;S.hiAge=0;tick(S.hi?900:600);if(S.hi)S.flashEv=true;$('tBeams').classList.toggle('lit',S.hi)}      // every switch to high beam is a flash at whoever is ahead
 function togglePause(){
   if(S.mode==='play'){
-    S.mode='pause';
+    S.mode='pause';clearInput();
+    document.body.classList.remove('playing');
     pauseDirty=true;drawPause();
     $('pause').classList.add('show');
     if(actx){engGain.gain.value=0;squealGain.gain.value=0;novaHorn(false)}
     music.pause();
   }else if(S.mode==='pause'){
     S.mode='play';
+    document.body.classList.add('playing');
     $('pause').classList.remove('show');
     if(actx&&actx.state==='suspended')actx.resume();
     music.play().catch(()=>{});
@@ -1814,12 +1825,109 @@ function readInput(now){
   inp.boost=!!(keys.KeyZ||pad.boost);
 }
 addEventListener('gamepadconnected',()=>toast('Gamepad connected',1.5));
+// ───────────────────────── mobile / touch controls (auto-enabled on coarse pointers or first touch)
+const tDown=new Map();                                                                     // active pointerId -> control key
+let tSteerPtr=null;
+function enableTouchUI(){
+  if(document.body.classList.contains('touch-on'))return;
+  document.body.classList.add('touch-on');
+  setTimeout(resize,0);
+}
+if((matchMedia&&matchMedia('(pointer: coarse)').matches)||('ontouchstart' in window&&navigator.maxTouchPoints>0))enableTouchUI();
+// disable iOS Safari double-tap & pinch zoom across the game canvas and touch controls (keep #credit links clickable)
+{
+  let lastTapEnd=0;
+  addEventListener('gesturestart',e=>e.preventDefault(),{passive:false});
+  addEventListener('gesturechange',e=>e.preventDefault(),{passive:false});
+  addEventListener('touchstart',e=>{
+    if(e.target.closest&&e.target.closest('#credit a'))return;
+    if(e.touches.length>1||(S.mode==='play'&&e.target.closest&&(e.target.closest('#touchUI')||e.target===canvas)))e.preventDefault();
+  },{passive:false});
+  addEventListener('touchend',e=>{
+    if(e.target.closest&&e.target.closest('#credit a'))return;
+    const now=performance.now();
+    if(now-lastTapEnd<380)e.preventDefault();
+    lastTapEnd=now;
+  },{passive:false});
+  addEventListener('dblclick',e=>e.preventDefault(),{passive:false});
+}
+addEventListener('pointerdown',e=>{
+  if(e.pointerType==='touch')enableTouchUI();
+  if(S.mode==='play'&&typeof actx!=='undefined'&&actx&&actx.state==='suspended'){actx.resume();music.play().catch(()=>{})}
+},{passive:true});
+
+// floating analog steering thumbstick: touch anywhere in lower-left and rock/slide thumb left or right
+{
+  const zoneEl=$('tStickZone'), ringEl=$('tSteer'), knobEl=$('tKnob'), lEl=$('tLeft'), rEl=$('tRight');
+  let originX=0, originY=0, baseX=0, baseY=0;
+  const MAX_R=44, DEAD=5, DRAG=54;
+  const updateStick=(cx,cy)=>{
+    let dx=cx-originX, dy=cy-originY;
+    // drag-following origin: sliding far past full lock drags center along so reversing direction is instant
+    if(Math.abs(dx)>DRAG){
+      originX=cx-Math.sign(dx)*DRAG;dx=cx-originX;
+      const ox=clamp(originX-baseX,-24,52), oy=clamp(originY-baseY,-64,20);
+      ringEl.style.transform='translate('+ox.toFixed(1)+'px,'+oy.toFixed(1)+'px)';
+    }
+    const ax=Math.abs(dx), mag=ax<=DEAD?0:clamp((ax-DEAD)/(MAX_R-DEAD),0,1);
+    const st=-Math.sign(dx)*Math.pow(mag,1.15);                                            // left (dx<0) => +steer, right (dx>0) => -steer
+    touch.st=st;
+    const kx=clamp(dx,-MAX_R,MAX_R), ky=clamp(dy,-MAX_R*0.35,MAX_R*0.35);
+    knobEl.style.transform='translate('+kx.toFixed(1)+'px,'+ky.toFixed(1)+'px)';
+    lEl.classList.toggle('on',st>0.12);rEl.classList.toggle('on',st<-0.12);
+  };
+  zoneEl.addEventListener('pointerdown',e=>{
+    e.preventDefault();tSteerPtr=e.pointerId;
+    if(zoneEl.setPointerCapture)try{zoneEl.setPointerCapture(e.pointerId)}catch(_){}
+    const rc=ringEl.getBoundingClientRect();
+    baseX=rc.left+rc.width/2;baseY=rc.top+rc.height/2;
+    originX=e.clientX;originY=e.clientY;
+    // gently float the visible ring toward where the thumb landed (clamped near lower-left)
+    const ox=clamp(originX-baseX,-24,52), oy=clamp(originY-baseY,-64,20);
+    ringEl.style.transform='translate('+ox.toFixed(1)+'px,'+oy.toFixed(1)+'px)';
+    ringEl.classList.add('on');
+    updateStick(e.clientX,e.clientY);
+  });
+  zoneEl.addEventListener('pointermove',e=>{if(e.pointerId===tSteerPtr){e.preventDefault();updateStick(e.clientX,e.clientY)}});
+  const endSteer=e=>{
+    if(e.pointerId!==tSteerPtr)return;
+    tSteerPtr=null;touch.st=0;
+    ringEl.classList.remove('on');ringEl.style.transform='';knobEl.style.transform='';
+    lEl.classList.remove('on');rEl.classList.remove('on');
+  };
+  zoneEl.addEventListener('pointerup',endSteer);zoneEl.addEventListener('pointercancel',endSteer);
+}
+// hold buttons (gas, brake, drift handbrake, horn) with multi-touch pointer tracking
+{
+  const syncHold=()=>{
+    let thr=0,brk=0,hb=false,horn=false;
+    for(const k of tDown.values()){if(k==='thr')thr=1;else if(k==='brk')brk=1;else if(k==='hb')hb=true;else if(k==='horn')horn=true}
+    touch.thr=thr;touch.brk=brk;touch.hb=hb;touch.horn=horn;
+    $('tGas').classList.toggle('on',!!thr);$('tBrk').classList.toggle('on',!!brk);
+    $('tDrift').classList.toggle('on',hb);$('tHorn').classList.toggle('on',horn);
+  };
+  const bindHold=(id,key)=>{
+    const el=$(id);
+    el.addEventListener('pointerdown',e=>{e.preventDefault();tDown.set(e.pointerId,key);if(el.setPointerCapture)try{el.setPointerCapture(e.pointerId)}catch(_){}syncHold()});
+    const up=e=>{if(tDown.delete(e.pointerId))syncHold()};
+    el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);
+  };
+  bindHold('tGas','thr');bindHold('tBrk','brk');bindHold('tDrift','hb');bindHold('tHorn','horn');
+  $('tBeams').addEventListener('pointerdown',e=>{e.preventDefault();toggleHi()});
+  $('tPause').addEventListener('pointerdown',e=>{e.preventDefault();togglePause()});
+}
+
 $('overlay').addEventListener('click',()=>{if(S.mode==='title'||S.mode==='over')start()});
 $('pause').addEventListener('click',()=>{if(S.mode==='pause')togglePause()});
+$('pResume').addEventListener('click',e=>{e.stopPropagation();if(S.mode==='pause')togglePause()});
+$('pMute').addEventListener('click',e=>{e.stopPropagation();toggleMute()});
+$('pRestart').addEventListener('click',e=>{e.stopPropagation();requestRestart()});
 function start(){
   initAudio();if(actx.state==='suspended')actx.resume();
   music.play().catch(()=>{});
-  reset();S.mode='play';S.bulb=1.6;$('overlay').classList.add('hidden');$('pause').classList.remove('show');         // all four warning lamps light briefly at the turn of the key
+  reset();S.mode='play';S.bulb=1.6;clearInput();
+  document.body.classList.add('playing');$('tBeams').classList.remove('lit');
+  $('overlay').classList.add('hidden');$('pause').classList.remove('show');         // all four warning lamps light briefly at the turn of the key
   toast('Half a tank and 35\u00A2. Find some empties.');
 }
 // shared pixel-canvas text helpers (soft anti-aliasing ramp + word-wrap + outlined Luckiest Guy styling)
@@ -1954,12 +2062,12 @@ function drawOverlayText(now){
 }
 
 function gameOver(){
-  S.mode='over';
+  S.mode='over';clearInput();document.body.classList.remove('playing');
   const mi=S.dist/1609.34, b=Math.max(best(),mi);localStorage.setItem('novaBest',b.toFixed(2));
   setOverlay(
     'OUT OF GAS on '+streetName().replace(' & ',' at ')+'.',
     'You made it '+mi.toFixed(2)+' miles on '+Math.round(S.cansFound)+' empties'+(S.cash>=0.05?', with '+money(S.cash)+' rattling in the back seat':'')+'.  Best: '+b.toFixed(2)+' mi.',
-    'Press ENTER or START to try again'
+    'TAP, ENTER or START to try again'
   );
   $('overlay').classList.remove('hidden');
 }
@@ -2606,7 +2714,7 @@ requestAnimationFrame(frame);
 fetch('data/honolulu.json').then(r=>r.json()).then(data=>{
   buildWorld(data);findStart();reset();S.mode='title';
   initTraffic().then(resetTraffic).catch(e=>console.error('traffic failed to load',e));
-  setOverlay(undefined,undefined,'Press ENTER or START to drive');
+  setOverlay(undefined,undefined,'TAP, ENTER or START to drive');
   window.__nova={S,keys,cls,pad,touch,inp,pollPad,start,car,camera,camPos,camLook,LAMP,step,tCars,tTypes,TE,TN,gasCans,cans,stations,barriers,H,roadAt,blds,mirror};   // handy for poking at it from the console
   // dev hook: index.html#demo or #demo=tod,x,z,heading drives itself with no audio, for screenshots
   if(location.hash.startsWith('#demo')){
