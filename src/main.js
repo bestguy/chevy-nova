@@ -101,13 +101,19 @@ function resizeSign(s){
   if(signEl.width===w&&signEl.height===h)return;
   signEl.width=w;signEl.height=h;signDirty=true;
 }
+const FUEL_W=220, FUEL_H=166, fuelEl=$('fuelP'), fuelCtx=fuelEl.getContext('2d'), fuelTmp=document.createElement('canvas'), fuelTmpCtx=fuelTmp.getContext('2d',{willReadFrequently:true});
+function resizeFuel(s){
+  const cssW=Math.min(232,innerWidth*0.26), w=Math.max(1,Math.round(cssW/s)), h=Math.max(1,Math.round(cssW*FUEL_H/FUEL_W/s));
+  if(fuelEl.width===w&&fuelEl.height===h)return;
+  fuelEl.width=fuelTmp.width=w;fuelEl.height=fuelTmp.height=h;
+}
 let mirror=null;
 function resize(){
   const s=Math.max(1,innerHeight/LINES);                    // stretch factor to fill the window (hard pixel edges)
   renderer.setSize(Math.round(innerWidth/s),Math.round(innerHeight/s),false);
   ps1Grid.value.set(220,165).multiplyScalar(LINES/300);     // keep the vertex wobble the same size in screen pixels
   camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
-  resizeDash(s);resizeSign(s);if(mirror)mirror.resize(s);
+  resizeDash(s);resizeSign(s);resizeFuel(s);if(mirror)mirror.resize(s);
 }
 addEventListener('resize',resize);resize();
 
@@ -2196,7 +2202,6 @@ function look(dt){
   sky.position.copy(camera.position);stars.position.copy(camera.position);
 }
 
-let lastCash='';
 const GEARS=['P','R','N','D','L2','L1'], GEARX={P:231,R:247,N:263,D:279,L2:295,L1:311};
 const WARNS=[['GEN',130],['TEMP',174],['BRAKE',342],['OIL',386]];
 function rrect(g,x,y,w,h,r){
@@ -2300,13 +2305,99 @@ function drawDash(){
 
   g.restore();
 }
+const ARCADE_FONT='"Arial Black",Impact,"Franklin Gothic Heavy",sans-serif';
+const HWY_FONT='"Helvetica Neue",Helvetica,Arial,sans-serif';
+function drawFuel(rel,distMi){
+  const w=fuelEl.width, h=fuelEl.height, g=fuelCtx, t=fuelTmpCtx;
+  if(!w||!h)return;
+  const sx=w/FUEL_W, sy=h/FUEL_H;
+  // rasterize a layer onto fuelTmp and tighten the anti-aliasing ramp (trims fuzzy outer halo without harsh 1-bit stair-stepping)
+  const stamp=(draw)=>{
+    t.clearRect(0,0,w,h);
+    t.save();t.scale(sx,sy);draw(t);t.restore();
+    const img=t.getImageData(0,0,w,h), d=img.data;
+    for(let i=3;i<d.length;i+=4){const a=d[i];d[i]=a<=64?0:a>=192?255:(a-64)<<1}
+    t.putImageData(img,0,0);
+    g.imageSmoothingEnabled=false;
+    g.drawImage(fuelTmp,0,0);
+  };
+
+  g.clearRect(0,0,w,h);
+  // subtle drop shadow under the highway sign
+  g.save();g.scale(sx,sy);
+  g.fillStyle='rgba(0,0,0,0.48)';
+  rrect(g,7,63,208,99,14);g.fill();
+  g.restore();
+
+  // 1. floating cash dark outline + hard drop shadow (crisp hard edges)
+  const loss=cashFlashT>0, cashTxt=money(S.cash);
+  stamp(c=>{
+    c.font='900 45px '+ARCADE_FONT;c.textAlign='center';c.textBaseline='middle';c.lineJoin='round';c.lineWidth=7.5;
+    c.fillStyle='#0b0316';c.strokeStyle='#0b0316';
+    c.strokeText(cashTxt,112.5,30.5,208);c.fillText(cashTxt,112.5,30.5,208);
+    c.strokeText(cashTxt,109,27,208);c.fillText(cashTxt,109,27,208);
+  },110);
+  // 2. floating cash bright fill (thresholded separately so green/red never bleeds muddy into the dark outline)
+  stamp(c=>{
+    c.font='900 45px '+ARCADE_FONT;c.textAlign='center';c.textBaseline='middle';
+    const cg=c.createLinearGradient(0,8,0,46);
+    cg.addColorStop(0,loss?'#ffb266':'#dcff78');
+    cg.addColorStop(1,loss?'#ff2626':'#3fe054');
+    c.fillStyle=cg;
+    c.fillText(cashTxt,109,27,208);
+  },115);
+
+  // 3. interstate EXIT-style green highway sign plate + crisp white border
+  stamp(c=>{
+    c.fillStyle='#0e744a';
+    rrect(c,4,59,208,99,14);c.fill();
+    c.strokeStyle='#073d26';c.lineWidth=2.5;
+    rrect(c,4,59,208,99,14);c.stroke();
+    c.strokeStyle='#f4f6f0';c.lineWidth=4.5;
+    rrect(c,9,64,198,89,10);c.stroke();
+  },120);
+
+  // 4. razor-sharp highway white lettering ("GAS", "0.4 MI") + chunky MUTCD exit arrow
+  const low=S.mode==='play'&&S.fuel<20;
+  const pulse=low?1+Math.sin(S.time*11)*0.08:1;
+  stamp(c=>{
+    c.fillStyle='#f4f6f0';
+    c.font='800 28px '+HWY_FONT;c.textAlign='center';c.textBaseline='middle';
+    if('letterSpacing' in c)c.letterSpacing='3px';
+    c.fillText('GAS',110,87);
+    if('letterSpacing' in c)c.letterSpacing='0px';
+
+    const numTxt=distMi.toFixed(1), unitTxt='MI';
+    c.font='800 29px '+HWY_FONT;const nw=c.measureText(numTxt).width;
+    c.font='800 17px '+HWY_FONT;const uw=c.measureText(unitTxt).width;
+    const x0=74-(nw+5+uw)/2;
+    c.textAlign='left';c.textBaseline='alphabetic';
+    c.font='800 29px '+HWY_FONT;c.fillText(numTxt,x0,141);
+    c.font='800 17px '+HWY_FONT;c.fillText(unitTxt,x0+nw+5,141);
+
+    c.save();
+    c.translate(164,125);c.rotate(-rel);c.scale(pulse,pulse);
+    c.beginPath();
+    c.moveTo(0,-21);           // tip
+    c.lineTo(15,-2);           // right wing
+    c.lineTo(11,2);            // right barb tip
+    c.lineTo(5.5,-3);          // right barb inner notch
+    c.lineTo(5.5,19);          // right shaft base
+    c.lineTo(-5.5,19);         // left shaft base
+    c.lineTo(-5.5,-3);         // left barb inner notch
+    c.lineTo(-11,2);           // left barb tip
+    c.lineTo(-15,-2);          // left wing
+    c.closePath();
+    c.fillStyle=low?'#ffd23f':'#f4f6f0';
+    c.fill();
+    c.restore();
+  },105);
+}
 function hud(dt){
   drawDash();
   updateSign(dt);
-  const cs=money(S.cash);if(cs!==lastCash){lastCash=cs;$('cash').textContent=cs}
-  $('cash').classList.toggle('loss',cashFlashT>0);
   let bd=1e9,bg=null;for(const g of stations){const d=Math.hypot(g.x-S.x,g.z-S.z);if(d<bd){bd=d;bg=g}}
-  if(bg){const rel=Math.atan2(bg.x-S.x,bg.z-S.z)-S.h;$('arrow').style.transform='rotate('+(-rel*180/Math.PI).toFixed(0)+'deg)';$('gasdist').textContent=Math.round(bd*3.281/10)*10+' ft'}
+  drawFuel(bg?Math.atan2(bg.x-S.x,bg.z-S.z)-S.h:0,bg?bd/1609.34:0);
   if(toastT>0){toastT-=dt;if(toastT<=0)$('toast').classList.remove('show')}
 }
 
